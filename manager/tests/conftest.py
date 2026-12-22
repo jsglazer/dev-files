@@ -117,6 +117,9 @@ class GuardedSystem:
         macos.rename_exclusive(path, target)
         return target
 
+    def free_space(self):
+        return 250_000_000_000, 1_000_000_000_000
+
     def open_item(self, path):
         self.opened.append(path)
         return ""

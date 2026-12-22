@@ -18,7 +18,7 @@ from textual.widgets import Input
 
 from . import host, macos, scan
 from .core import theme as devstyle
-from .core.entries import COLUMNS, TITLES, Tag, count_text, display, short, size_text
+from .core.entries import COLUMNS, TITLES, Tag, count_text, display, free_text, short, size_text
 from .core.plan import Answer, PlanError, Step, check_name, plan, same_name
 from .core.views import Arrangement, NameTaken, PaneTabs, Place
 from .dialogs import Choice, ChoiceDialog, CommandsDialog, ListDialog, PromptDialog, Switch, SwitchesDialog
@@ -32,9 +32,9 @@ from .store import Store
 PACKAGE = Path(__file__).parent
 
 # Action, keys, how the keys are written, and what it does. The ⌘ keys come from the Mac menus. So do f25 and later:
-# those stand for menu items without a key. Characters are not used here, because typing goes to a file's name.
+# those stand for menu items without a key. The only characters are [ and ], because typing goes to a file's name.
 COMMANDS = [
-    ("open", "ctrl+down,super+down,super+o", "⌃↓ ⌘↓ ⌘O", "Open"),
+    ("open", "super+enter,ctrl+down,super+down,super+o", "⌘return ⌃↓ ⌘↓ ⌘O", "Open, a folder in a new tab"),
     ("go_up", "ctrl+up,super+up", "⌃↑ ⌘↑", "Go up a folder"),
     ("go_to_folder", "shift+super+g", "⇧⌘G", "Go to a folder"),
     ("move", "super+left,super+right", "⌘← ⌘→", "Move to the other pane"),
@@ -43,7 +43,7 @@ COMMANDS = [
     ("delete", "super+backspace", "⌘delete", "Delete immediately, without the Trash"),
     ("undo", "super+u,super+z", "⌘U ⌘Z", "Undo the last change"),
     ("refresh", "super+r", "⌘R", "Refresh"),
-    ("rename", "shift+super+r", "⇧⌘R", "Rename"),
+    ("rename", "shift+super+r", "return ⇧⌘R", "Rename"),
     ("new_folder", "super+n", "⌘N", "New folder"),
     ("new_file", "shift+super+n", "⇧⌘N", "New file"),
     ("quick_look", "super+y", "space ⌘Y", "Quick Look"),
@@ -54,11 +54,12 @@ COMMANDS = [
     ("next_area(-1)", "shift+tab", "⇧tab", "Previous of the sidebar and the panes"),
     ("new_tab", "super+t", "⌘T", "New tab"),
     ("close_tab", "super+w", "⌘W", "Close tab"),
-    ("previous_tab", "super+left_square_bracket", "⌘[", "Previous tab"),
-    ("next_tab", "super+right_square_bracket", "⌘]", "Next tab"),
+    ("previous_tab", "left_square_bracket,super+left_square_bracket", "[ ⌘[", "Previous tab"),
+    ("next_tab", "right_square_bracket,super+right_square_bracket", "] ⌘]", "Next tab"),
     ("favorite", "super+f", "⌘F", "Add the folder to the favorites"),
     ("favorite_file", "shift+super+f", "⇧⌘F", "Add the file to the favorites"),
-    ("save_view", "shift+super+s", "⇧⌘S", "Save the open tabs as a View"),
+    ("update_view", "super+s", "⌘S", "Save the open tabs in the current View"),
+    ("save_view", "shift+super+s", "⇧⌘S", "Save the open tabs as a new View"),
     ("views", "shift+super+v", "⇧⌘V", "Choose a View"),
     ("sidebar", "super+b", "⌘B", "Show or hide the sidebar"),
     ("download", "shift+super+d", "⇧⌘D", "Dropbox: download online-only files now"),
@@ -162,6 +163,8 @@ class DevFilesApp(App[None]):
         self._write_terminal(host.CAPTURE_SHIFT)
         self._work_through_jobs()
         self._load_tags()
+        self._show_free_space()
+        self.set_interval(10, self._show_free_space)
         self.set_interval(2, self._notice_changes)
         self.set_interval(0.2, self._show_progress)
 
@@ -246,6 +249,11 @@ class DevFilesApp(App[None]):
     def _go(self, place: Place, select: Path | None = None) -> None:
         self._show_tabs(self.pane, self.pane.tabs.going_to(place), select)
 
+    def _open_folder(self, folder: Path) -> None:
+        """Show a folder in a new tab of the active pane."""
+        self._show_tabs(self.pane, self.pane.tabs.adding(Place(folder=folder)))
+        self.record(f"Opened {_home(folder)}")
+
     def _mark_active(self) -> None:
         for index, pane in enumerate(self.panes):
             pane.strip.is_active = index == self._active
@@ -287,6 +295,14 @@ class DevFilesApp(App[None]):
         else:
             text = ""
         self.status.show_selection(text)
+
+    @work(exclusive=True, group="space")
+    async def _show_free_space(self) -> None:
+        try:
+            free, total = await asyncio.to_thread(self._system.free_space)
+        except OSError:
+            free = total = 0
+        self.status.show_free_space(free_text(free, total))
 
     async def _notice_changes(self) -> None:
         for pane in self.panes:
@@ -409,8 +425,11 @@ class DevFilesApp(App[None]):
         self.action_quick_look()
 
     def action_choose(self) -> None:
+        """Return: open an item of the sidebar, or rename a file as in Finder."""
         if self._in_sidebar:
             self.query_one(Sidebar).choose()
+        else:
+            self.action_rename()
 
     def action_back(self) -> None:
         """Esc: stop a drag, leave the sidebar, then clear the filter, the selection or the operation."""
@@ -439,8 +458,7 @@ class DevFilesApp(App[None]):
         if entry is None:
             return
         if entry.is_folder:
-            self._go(Place(folder=entry.path))
-            self.record(f"Opened {_home(entry.path)}")
+            self._open_folder(entry.path)
             return
         self._open_file(entry.path)
 
@@ -479,8 +497,7 @@ class DevFilesApp(App[None]):
             self._go_to(folder)
 
     def _go_to(self, folder: Path) -> None:
-        self._go(Place(folder=folder))
-        self.record(f"Opened {_home(folder)}")
+        self._open_folder(folder)
         self.pane.files.focus()
 
     def action_next_area(self, step: int) -> None:
@@ -583,15 +600,17 @@ class DevFilesApp(App[None]):
         if item.kind != "view":
             return
         choice = await self.push_screen_wait(
-            ListDialog(item.title, ["Rename…", "Duplicate", "Delete…"], at=(event.x, event.y))
+            ListDialog(item.title, ["Save", "Rename…", "Duplicate", "Delete…"], at=(event.x, event.y))
         )
         if choice == 0:
-            await self._rename_view(item)
+            await self._save_view(item.title)
         elif choice == 1:
+            await self._rename_view(item)
+        elif choice == 2:
             self._change_library(
                 lambda library: library.duplicating(item.title), f"Duplicated the View “{item.title}”"
             )
-        elif choice == 2:
+        elif choice == 3:
             await self._remove_from_sidebar(item)
 
     def on_sidebar_chosen(self, event: Sidebar.Chosen) -> None:
@@ -602,27 +621,41 @@ class DevFilesApp(App[None]):
             self._open_file(item.path)
             return
         elif item.folder:
-            self._go(Place(folder=item.folder))
-            self.record(f"Opened {_home(item.folder)}")
+            # Favorites always open in the first pane, which is the left or the top one.
+            self._active = 0
+            self._mark_active()
+            self._open_folder(item.folder)
         else:
             self._go(Place(tag=item.title))
             self.record(f"Showing the tag “{item.title}”")
         self.pane.files.focus()
+
+    def action_update_view(self) -> None:
+        """Save the open tabs in the current View, or ask for a name if there is none."""
+        if self.view:
+            self._store_view(self.view)
+        else:
+            self.action_save_view()
 
     @work
     async def action_save_view(self) -> None:
         name = await self.push_screen_wait(
             PromptDialog("Save the open tabs as a View", self.view, _check_view_name)
         )
-        if name is None:
-            return
-        name = name.strip()
+        if name is not None:
+            await self._save_view(name.strip())
+
+    async def _save_view(self, name: str) -> None:
+        """Save the open tabs under a name. This asks before replacing a View other than the current one."""
         if name in self.library.views and name != self.view:
             choices = [Choice("r", "Replace it", True), Choice("n", "Don't save", False)]
             if not await self.push_screen_wait(
-                ChoiceDialog(f"There is already a View called “{name}”", "", choices)
+                ChoiceDialog(f"Replace the View “{name}” with the open tabs?", "", choices)
             ):
                 return
+        self._store_view(name)
+
+    def _store_view(self, name: str) -> None:
         self.view = name
         self._change_library(
             lambda library: library.saving(name, self.arrangement), f"Saved the View “{name}”"

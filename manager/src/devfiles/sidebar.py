@@ -66,7 +66,7 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
         section = self.section
         self.current_view, self.collapsed = current_view, collapsed
         sections = {
-            "Views": [Item("view", name) for name in library.views] or [Item("note", "⇧⌘S saves open tabs")],
+            "Views": [Item("view", name) for name in library.views] or [Item("note", "⌘S saves open tabs")],
             "Folders": [Item("folder", path.name or "/", path) for path in library.favorites]
             or [Item("note", "⌘F adds a folder")],
             "Files": [Item("file", path.name, path) for path in library.files]

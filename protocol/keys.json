@@ -22,6 +22,7 @@
     "filter": {"bytes": "\u001b[102;11u", "key": "alt+super+f"},
     "quickLook": {"bytes": "\u001b[121;9u", "key": "super+y"},
     "download": {"bytes": "\u001b[100;10u", "key": "shift+super+d"},
+    "updateView": {"bytes": "\u001b[115;9u", "key": "super+s"},
     "saveView": {"bytes": "\u001b[115;10u", "key": "shift+super+s"},
     "showViews": {"bytes": "\u001b[118;10u", "key": "shift+super+v"},
     "addFavorite": {"bytes": "\u001b[102;9u", "key": "super+f"},

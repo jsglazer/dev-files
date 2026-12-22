@@ -194,6 +194,14 @@ def size_text(size: int | None) -> str:
     return f"{value / 1000:.1f} PB"
 
 
+def free_text(free: int, total: int) -> str:
+    """The free space of a disk, such as "412 GB free (41%)". Nothing if it isn't known."""
+    if total <= 0:
+        return ""
+    size = free / 1e9
+    return f"{size:.{0 if size >= 99.95 else 1}f} GB free ({free / total:.0%})"
+
+
 def date_text(timestamp: float) -> str:
     try:
         return datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M")

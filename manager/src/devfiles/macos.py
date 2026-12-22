@@ -76,6 +76,17 @@ def kind(path: Path) -> str:
         return str(value or "")
 
 
+def free_space() -> tuple[int, int]:
+    """The free and total bytes of the main disk. As in Finder, space that macOS can clear counts as free."""
+    disk = os.statvfs("/")
+    free, total = disk.f_bavail * disk.f_frsize, disk.f_blocks * disk.f_frsize
+    with objc.autorelease_pool():
+        url = NSURL.fileURLWithPath_("/")
+        key = "NSURLVolumeAvailableCapacityForImportantUsageKey"
+        _, value, _ = url.getResourceValue_forKey_error_(None, key, None)
+        return int(value or 0) or free, total
+
+
 def is_package(path: Path) -> bool:
     """Whether a folder opens as a single item, as apps do."""
     if path.suffix.lower() == ".app":

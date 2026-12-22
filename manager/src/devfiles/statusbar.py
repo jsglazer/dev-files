@@ -1,4 +1,4 @@
-"""The two lines at the bottom: the actions so far on the left, the selection and version on the right."""
+"""The two lines at the bottom: the actions so far on the left, the selection, free space and version on the right."""
 
 from datetime import datetime
 
@@ -21,7 +21,9 @@ class StatusBar(Horizontal):
         with VerticalScroll(id="actions", can_focus=False):
             yield Static("Ready", id="action-text")
         with Vertical(id="details"):
-            yield Static("", id="selection")
+            with Horizontal():
+                yield Static("", id="selection")
+                yield Static("", id="free-space")
             with Horizontal():
                 yield Static("", id="view-name")
                 yield Static(f"DevFiles {__version__}", id="version")
@@ -35,6 +37,9 @@ class StatusBar(Horizontal):
 
     def show_selection(self, text: str) -> None:
         self.query_one("#selection", Static).update(Content(text))
+
+    def show_free_space(self, text: str) -> None:
+        self.query_one("#free-space", Static).update(Content(text))
 
     def show_view(self, name: str) -> None:
         self.query_one("#view-name", Static).update(Content(f"View: {name}" if name else "No View"))

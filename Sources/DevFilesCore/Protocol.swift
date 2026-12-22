@@ -52,8 +52,8 @@ public enum Report: Equatable, Sendable {
 /// tests on both sides check against it.
 public enum ManagerKey: String, CaseIterable, Sendable {
     case goUp, open, goToFolder, quit, newTab, closeTab, previousTab, nextTab, newFolder, newFile, rename, move, copy
-    case trash, delete, undo, refresh, selectAll, toggleMark, filter, quickLook, download, saveView, showViews
-    case addFavorite, addFavoriteFile, sidebar, hiddenFiles, commands, dualPane, splitDirection, reveal, columns
+    case trash, delete, undo, refresh, selectAll, toggleMark, filter, quickLook, download, updateView, saveView
+    case showViews, addFavorite, addFavoriteFile, sidebar, hiddenFiles, commands, dualPane, splitDirection, reveal, columns
     case settings, confirmDelete, commandDown, commandUp, themeChanged
 
     public var bytes: [UInt8] {
@@ -81,6 +81,7 @@ public enum ManagerKey: String, CaseIterable, Sendable {
         .addFavorite: letter("f"),
         .sidebar: letter("b"),
         .hiddenFiles: letter("."),
+        .updateView: letter("s"),
         .commands: letter("p"),
         .goToFolder: letter("g", 10),
         .newFile: letter("n", 10),

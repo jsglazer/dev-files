@@ -204,6 +204,10 @@ class FileList(ScrollView, can_focus=True, inherit_bindings=False):
         if not event.is_printable or event.character is None:
             self._typed = ""
             return
+        if event.character in "[]":
+            # These go to the previous and next tab.
+            self._typed = ""
+            return
         event.stop()
         if monotonic() - self._typed_at > TYPING_PAUSE:
             self._typed = ""

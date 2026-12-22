@@ -103,14 +103,15 @@ async def test_arrows(make):
         assert not files.marked
 
 
-@pytest.mark.parametrize("open_key", ["ctrl+down", "super+down", "super+o"])
+@pytest.mark.parametrize("open_key", ["super+enter", "ctrl+down", "super+down", "super+o"])
 @pytest.mark.parametrize("up_key", ["ctrl+up", "super+up"])
 async def test_open_and_go_up(make, places, system, open_key, up_key):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
         await press(app, pilot, open_key)
-        assert app.pane.place.folder == places[0] / "sub"
+        assert [place.folder for place in app.pane.tabs.places] == [places[0], places[0] / "sub"]
+        assert app.pane.tabs.active == 1
         await press(app, pilot, open_key)
         assert system.opened == [places[0] / "sub/inner.txt"]
         await press(app, pilot, up_key)
@@ -208,7 +209,7 @@ async def test_rename_and_new_folder(make, places):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await press(app, pilot, "down", "shift+super+r")
+        await press(app, pilot, "down", "enter")
         # The name is selected without its extension.
         await press(app, pilot, "z", "enter")
         assert (left / "z.txt").read_text() == "a.txt"
@@ -226,7 +227,7 @@ async def test_views(make, places, tmp_path):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await press(app, pilot, "super+t", "ctrl+down", "shift+super+s", "W", "enter")
+        await press(app, pilot, "ctrl+down", "shift+super+s", "W", "enter")
         assert app.view == "W"
         await press(app, pilot, "super+w", "tab", "ctrl+up", "shift+super+s", "super+a", "V", "enter")
         assert list(app.library.views) == ["W", "V"]
@@ -581,9 +582,12 @@ async def test_right_click_on_a_view(make):
             assert app.screen.query_one(".menu").region.offset == (5, 1)
             await press(app, pilot, *keys)
 
-        await choose("down", "enter")
+        await press(app, pilot, "super+t")
+        await choose("enter")
+        assert len(app.library.views["W"].panes[0].places) == 2
+        await choose("down", "down", "enter")
         assert list(app.library.views) == ["W", "W copy"]
-        await choose("enter", "super+a", "X", "enter")
+        await choose("down", "enter", "super+a", "X", "enter")
         assert list(app.library.views) == ["X", "W copy"]
         await choose("end", "enter", "y")
         assert list(app.library.views) == ["W copy"]
@@ -591,6 +595,66 @@ async def test_right_click_on_a_view(make):
         await settle(app, pilot)
         await pilot.click(offset=(100, 30))
         assert len(app.screen_stack) == 1
+
+
+async def test_saving_the_current_view(make):
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        # Without a current View this asks for a name.
+        await press(app, pilot, "super+s", "W", "enter", "super+t", "super+s")
+        assert len(app.screen_stack) == 1
+        assert len(app.library.views["W"].panes[0].places) == 2
+        await press(app, pilot, "shift+super+s", "super+a", "V", "enter", "super+t")
+        # Saving in a View that isn't the current one asks first.
+        for answer, tabs, current in [("n", 2, "V"), ("r", 3, "W")]:
+            await pilot.click(Sidebar, offset=(5, 1), button=3)
+            await settle(app, pilot)
+            await press(app, pilot, "enter")
+            assert isinstance(app.screen, ChoiceDialog)
+            await press(app, pilot, answer)
+            assert len(app.library.views["W"].panes[0].places) == tabs and app.view == current
+
+
+async def test_brackets_change_tabs(make):
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "super+t", "left_square_bracket")
+        assert app.pane.tabs.active == 0
+        await press(app, pilot, "a", "right_square_bracket")
+        assert app.pane.tabs.active == 1
+        await press(app, pilot, "alt+super+f", "left_square_bracket")
+        assert app.pane.pattern == "[" and app.pane.tabs.active == 1
+
+
+async def test_favorite_folders_open_in_the_first_pane(make, places):
+    left, right = places
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "tab", "super+f")
+        spot = [item.title for item in app.query_one(Sidebar).items].index("right")
+        await pilot.click(Sidebar, offset=(5, spot))
+        await settle(app, pilot)
+        assert [place.folder for place in app.panes[0].tabs.places] == [left, right]
+        assert app.panes[0].tabs.active == 1 and len(app.panes[1].tabs.places) == 1
+        assert app.focused is app.panes[0].files and app.pane is app.panes[0]
+
+
+async def test_free_space_is_at_the_top_right_of_the_status_bar(make):
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        for _ in range(100):
+            space = app.query_one("#free-space")
+            if str(space.render()):
+                break
+            await asyncio.sleep(0.01)
+            await pilot.pause()
+        await pilot.pause()
+        assert str(space.render()) == "250 GB free (25%)"
+        assert space.region.bottom_right == (SIZE[0] - 1, SIZE[1] - 1)
 
 
 async def test_go_to_folder(make, places, monkeypatch):

@@ -19,9 +19,10 @@ FileList { height: 1fr; background: $ds-bg; color: $ds-fg; scrollbar-size-vertic
 #actions { width: 3fr; padding: 0 1; scrollbar-size-vertical: 1; }
 #action-text { height: auto; }
 #details { width: 2fr; padding: 0 1; border-left: vkey $ds-border; }
-#selection { height: 1; color: $ds-fg; text-wrap: nowrap; text-overflow: ellipsis; }
+#selection { width: 1fr; height: 1; color: $ds-fg; text-wrap: nowrap; text-overflow: ellipsis; }
 #view-name { width: 1fr; height: 1; text-wrap: nowrap; text-overflow: ellipsis; }
 #version { width: auto; height: 1; }
+#free-space { width: auto; height: 1; margin-left: 1; }
 
 ModalScreen { align: center middle; background: $ds-bg 60%; }
 .dialog { width: 72; max-width: 95%; height: auto; max-height: 90%; padding: 1 2; background: $ds-raised; border: round $ds-border; }
