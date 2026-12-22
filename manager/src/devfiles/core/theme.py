@@ -40,7 +40,11 @@ def _color(value: str) -> Color | None:
 
 def flatten(css: str, default_css: str) -> dict[str, str]:
     """Every colour token as #rrggbb. Missing ones come from the default profile."""
-    colors = {**parse(default_css), **parse(css)}
+    own = parse(css)
+    if "muted" in own:
+        # Profiles from before DevStyle 1.0.8 have no path colour.
+        own.setdefault("path", own["muted"])
+    colors = {**parse(default_css), **own}
     base = colors["bg"][:3]
     return {name: _over(color, base) for name, color in colors.items()}
 

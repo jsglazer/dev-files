@@ -269,6 +269,13 @@ def test_theme_flattens_and_falls_back():
     assert not theme.is_dark((SOURCE / "default-light.css").read_text())
 
 
+def test_path_colour_falls_back_to_the_profiles_muted():
+    default = (SOURCE / "default-dark.css").read_text()
+    assert theme.flatten("--ds-muted: #657b83;", default)["path"] == "#657b83"
+    assert theme.flatten("--ds-muted: #657b83; --ds-path: #4aa3e3;", default)["path"] == "#4aa3e3"
+    assert theme.flatten("", default)["path"] == theme.flatten("", default)["muted"]
+
+
 def test_every_colour_used_is_a_token():
     import re
 

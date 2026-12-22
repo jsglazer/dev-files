@@ -10,7 +10,7 @@ Pane { width: 1fr; height: 1fr; }
 #panes.dual.beside #pane-1 { border-left: vkey $ds-border; }
 
 TabStrip { height: 1; background: $ds-panel; }
-.path { height: 1; padding: 0 2; color: $ds-muted; text-wrap: nowrap; text-overflow: ellipsis; }
+.path { height: 1; padding: 0 2; color: $ds-path; text-wrap: nowrap; text-overflow: ellipsis; }
 .filter { height: 1; padding: 0 2; border: none; background: $ds-accent-soft; color: $ds-fg; }
 Header { height: 1; background: $ds-bg; color: $ds-muted; }
 FileList { height: 1fr; background: $ds-bg; color: $ds-fg; scrollbar-size-vertical: 1; overflow-x: hidden; }
