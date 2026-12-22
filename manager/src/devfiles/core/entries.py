@@ -1,0 +1,177 @@
+"""What a pane lists, and how it is sorted, filtered and written out."""
+
+import unicodedata
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+COLUMNS = ("name", "size", "tag", "kind", "modified", "created")
+TITLES = {
+    "name": "Name",
+    "size": "Size",
+    "tag": "Tags",
+    "kind": "Kind",
+    "modified": "Modified",
+    "created": "Created",
+}
+
+
+@dataclass(frozen=True)
+class Tag:
+    name: str
+    # Finder's colour number: 0 none, 1 grey, 2 green, 3 purple, 4 blue, 5 yellow, 6 red, 7 orange.
+    color: int = 0
+
+
+@dataclass(frozen=True)
+class Entry:
+    path: Path
+    # A folder you can go into. Packages such as apps are not folders here.
+    is_folder: bool = False
+    is_link: bool = False
+    size: int | None = None
+    kind: str = ""
+    modified: float = 0
+    created: float = 0
+    tags: tuple[Tag, ...] = ()
+    # True for a file whose contents are only in the cloud, False for one that is on this Mac, and None where
+    # that isn't known or doesn't apply.
+    online_only: bool | None = None
+
+    @property
+    def name(self) -> str:
+        return self.path.name
+
+
+@dataclass(frozen=True)
+class Layout:
+    """The columns of a pane and how it is sorted."""
+
+    columns: tuple[str, ...] = COLUMNS
+    sort: str = "name"
+    reverse: bool = False
+
+    def sorted_by(self, column: str) -> "Layout":
+        """Sort by a column. Sorting by the same one again turns the order round."""
+        return Layout(self.columns, column, not self.reverse if column == self.sort else False)
+
+    def toggled(self, column: str) -> "Layout":
+        """Show or hide a column. The name always stays."""
+        if column == "name" or column not in COLUMNS:
+            return self
+        shown = set(self.columns) ^ {column}
+        return Layout(tuple(name for name in COLUMNS if name in shown), self.sort, self.reverse)
+
+    def to_json(self) -> dict:
+        return {"columns": list(self.columns), "sort": self.sort, "reverse": self.reverse}
+
+    @staticmethod
+    def from_json(value: object) -> "Layout":
+        if not isinstance(value, dict):
+            return Layout()
+        shown = value.get("columns")
+        shown = shown if isinstance(shown, list) else list(COLUMNS)
+        sort = value.get("sort")
+        return Layout(
+            tuple(name for name in COLUMNS if name == "name" or name in shown),
+            sort if isinstance(sort, str) and sort in COLUMNS else "name",
+            value.get("reverse") is True,
+        )
+
+
+def natural(text: str) -> tuple:
+    """A sort key that puts "file 9" before "file 10" and ignores case, as Finder does."""
+    parts: list[tuple[int, int, str]] = []
+    digits = word = ""
+    for character in unicodedata.normalize("NFC", text).casefold() + "\0":
+        if character in "0123456789":
+            if word:
+                parts.append((1, 0, word))
+                word = ""
+            digits += character
+        else:
+            if digits:
+                # The length stands in for the value, so that no name is too long to convert.
+                value = digits.lstrip("0")
+                parts.append((0, len(value), value))
+                digits = ""
+            word += character
+    parts.append((1, 0, word))
+    return tuple(parts)
+
+
+def arrange(entries: Iterable[Entry], layout: Layout, pattern: str = "", hidden: bool = False) -> list[Entry]:
+    """The entries to show: folders first, filtered and in order."""
+    wanted = unicodedata.normalize("NFC", pattern).casefold()
+    shown = [
+        entry
+        for entry in entries
+        if (hidden or not entry.name.startswith("."))
+        and wanted in unicodedata.normalize("NFC", entry.name).casefold()
+    ]
+    shown.sort(key=lambda entry: (natural(entry.name), str(entry.path)))
+    if layout.sort == "name":
+        if layout.reverse:
+            shown.reverse()
+    else:
+        shown.sort(key=lambda entry: _value(entry, layout.sort), reverse=layout.reverse)
+    shown.sort(key=lambda entry: not entry.is_folder)
+    return shown
+
+
+def _value(entry: Entry, column: str):
+    match column:
+        case "size":
+            return -1 if entry.size is None else entry.size
+        case "tag":
+            # Items without tags come after those with them.
+            return (not entry.tags, [natural(tag.name) for tag in entry.tags])
+        case "kind":
+            return natural(entry.kind)
+        case "modified":
+            return entry.modified
+    return entry.created
+
+
+def size_text(size: int | None) -> str:
+    if size is None:
+        return "--"
+    if size < 1000:
+        return f"{size} B"
+    value = float(size)
+    for unit in ("KB", "MB", "GB", "TB"):
+        value /= 1000
+        if value < 999.5:
+            return f"{value:.0f} {unit}" if value >= 99.95 or unit == "KB" else f"{value:.1f} {unit}"
+    return f"{value / 1000:.1f} PB"
+
+
+def date_text(timestamp: float) -> str:
+    try:
+        return datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M")
+    except (OverflowError, OSError, ValueError):
+        return "--"
+
+
+def display(text: str) -> str:
+    """A name that is safe to draw: control and direction characters can't move the cursor or reorder text."""
+    return "".join(character if _is_plain(character) else "\N{REPLACEMENT CHARACTER}" for character in text)
+
+
+def _is_plain(character: str) -> bool:
+    # Joiners are part of many emoji.
+    return character == "\u200d" or unicodedata.category(character) not in {"Cc", "Cf", "Cs", "Zl", "Zp"}
+
+
+def count_text(paths: Iterable[Path]) -> str:
+    """How a group of items is named in messages."""
+    listed = list(paths)
+    return f"“{display(listed[0].name)}”" if len(listed) == 1 else f"{len(listed)} items"
+
+
+def short(folder: Path, home: Path) -> str:
+    """A path with the home folder written as ~."""
+    if folder == home:
+        return "~"
+    return f"~/{folder.relative_to(home)}" if home in folder.parents else str(folder)

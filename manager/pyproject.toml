@@ -1,0 +1,35 @@
+[project]
+name = "devfiles"
+dynamic = ["version"]
+description = "A keyboard-first file manager for the terminal, and the manager inside DevFiles.app"
+requires-python = ">=3.13"
+license = "MIT"
+dependencies = ["textual==8.2.8", "pyobjc-framework-Cocoa==13.1"]
+
+[project.scripts]
+devfiles = "devfiles.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8", "pyinstaller==6.22.3"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/devfiles/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/devfiles"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+# Textual declares BINDINGS as plain class attributes.
+extend-ignore = ["RUF012"]

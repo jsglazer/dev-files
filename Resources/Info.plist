@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>DevFiles</string>
+    <key>CFBundleDisplayName</key><string>DevFiles</string>
+    <key>CFBundleExecutable</key><string>DevFiles</string>
+    <key>CFBundleIdentifier</key><string>com.jsglazer.devfiles</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.0.0</string>
+    <key>CFBundleVersion</key><string>0.0.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSHumanReadableCopyright</key><string>© 2026 Josh Glazer</string>
+    <key>NSDesktopFolderUsageDescription</key><string>DevFiles shows and manages the files on your Desktop.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>DevFiles shows and manages the files in Documents.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>DevFiles shows and manages the files in Downloads.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>DevFiles shows and manages the files on removable disks.</string>
+    <key>NSNetworkVolumesUsageDescription</key><string>DevFiles shows and manages the files on network disks.</string>
+</dict>
+</plist>

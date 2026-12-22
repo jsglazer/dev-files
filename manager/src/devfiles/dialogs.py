@@ -1,0 +1,144 @@
+"""Questions and lists shown over the panes."""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Vertical
+from textual.content import Content
+from textual.screen import ModalScreen
+from textual.widgets import Input, OptionList, Static
+from textual.widgets.option_list import Option
+
+
+@dataclass(frozen=True)
+class Choice[Result]:
+    key: str
+    label: str
+    result: Result
+
+
+class ChoiceDialog[Result](ModalScreen[Result | None]):
+    """A question answered with one key, the arrows and return, or a click. Esc gives None."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", show=False)]
+
+    def __init__(self, title: str, detail: str, choices: Sequence[Choice[Result]]) -> None:
+        super().__init__()
+        self._title, self._detail, self._choices = title, detail, choices
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog"):
+            yield Static(Content(self._title), classes="dialog-title")
+            if self._detail:
+                yield Static(Content(self._detail), classes="dialog-detail")
+            yield OptionList(*(Option(Content(f"{choice.key}  {choice.label}")) for choice in self._choices))
+
+    def on_key(self, event) -> None:
+        for choice in self._choices:
+            if event.key == choice.key:
+                event.stop()
+                self.dismiss(choice.result)
+                return
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(self._choices[event.option_index].result)
+
+
+class PromptDialog(ModalScreen[str | None]):
+    """Asks for a line of text. `check` returns what is wrong with it, or nothing."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", show=False)]
+
+    def __init__(
+        self,
+        title: str,
+        value: str = "",
+        check: Callable[[str], str] = lambda _: "",
+        select: int | None = None,
+    ) -> None:
+        super().__init__()
+        self._title, self._value, self._check, self._select = title, value, check, select
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog"):
+            yield Static(Content(self._title), classes="dialog-title")
+            yield Input(self._value, select_on_focus=False)
+            yield Static("", classes="dialog-problem")
+
+    def on_mount(self) -> None:
+        field = self.query_one(Input)
+        end = len(self._value) if self._select is None else self._select
+        field.selection = type(field.selection)(0, end)
+
+    def on_input_changed(self) -> None:
+        self.query_one(".dialog-problem", Static).update("")
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        problem = self._check(event.value)
+        if problem:
+            self.query_one(".dialog-problem", Static).update(Content(problem))
+        else:
+            self.dismiss(event.value)
+
+
+@dataclass(frozen=True)
+class Switch:
+    label: str
+    is_on: Callable[[], bool]
+    toggle: Callable[[], None]
+
+
+class SwitchesDialog(ModalScreen[None]):
+    """Options that are turned on and off with return or space."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", show=False), Binding("space", "toggle", show=False)]
+
+    def __init__(self, title: str, switches: Sequence[Switch]) -> None:
+        super().__init__()
+        self._title, self._switches = title, switches
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog"):
+            yield Static(Content(self._title), classes="dialog-title")
+            yield OptionList(*(Option(self._text(switch)) for switch in self._switches))
+            yield Static("return or space changes an option, esc closes", classes="dialog-detail")
+
+    @staticmethod
+    def _text(switch: Switch) -> Content:
+        return Content(f"{'●' if switch.is_on() else '○'}  {switch.label}")
+
+    def action_toggle(self) -> None:
+        index = self.query_one(OptionList).highlighted
+        if index is not None:
+            self._switch(index)
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self._switch(event.option_index)
+
+    def _switch(self, index: int) -> None:
+        self._switches[index].toggle()
+        listed = self.query_one(OptionList)
+        for number, switch in enumerate(self._switches):
+            listed.replace_option_prompt_at_index(number, self._text(switch))
+
+
+class CommandsDialog(ModalScreen[str | None]):
+    """Every command with its keys. Choosing one runs it."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", show=False)]
+
+    def __init__(self, commands: Sequence[tuple[str, str, str]]) -> None:
+        super().__init__()
+        self._commands = commands
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog commands"):
+            yield Static("Commands", classes="dialog-title")
+            yield OptionList(
+                *(Option(Content(f"{keys:<15}{label}"), id=action) for action, keys, label in self._commands)
+            )
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(event.option.id)

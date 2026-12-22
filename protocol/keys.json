@@ -1,0 +1,39 @@
+{
+  "keys": {
+    "goUp": {"bytes": "\u001b[1;9A", "key": "super+up"},
+    "open": {"bytes": "\u001b[1;9B", "key": "super+down"},
+    "quit": {"bytes": "\u001b[113;9u", "key": "super+q"},
+    "newTab": {"bytes": "\u001b[116;9u", "key": "super+t"},
+    "closeTab": {"bytes": "\u001b[119;9u", "key": "super+w"},
+    "previousTab": {"bytes": "\u001b[91;9u", "key": "super+left_square_bracket"},
+    "nextTab": {"bytes": "\u001b[93;9u", "key": "super+right_square_bracket"},
+    "newFolder": {"bytes": "\u001b[110;9u", "key": "super+n"},
+    "rename": {"bytes": "\u001b[101;9u", "key": "super+e"},
+    "trash": {"bytes": "\u001b[127;9u", "key": "super+backspace"},
+    "undo": {"bytes": "\u001b[122;9u", "key": "super+z"},
+    "selectAll": {"bytes": "\u001b[97;9u", "key": "super+a"},
+    "filter": {"bytes": "\u001b[102;9u", "key": "super+f"},
+    "quickLook": {"bytes": "\u001b[121;9u", "key": "super+y"},
+    "reveal": {"bytes": "\u001b[114;9u", "key": "super+r"},
+    "download": {"bytes": "\u001b[108;9u", "key": "super+l"},
+    "saveView": {"bytes": "\u001b[115;9u", "key": "super+s"},
+    "showViews": {"bytes": "\u001b[106;9u", "key": "super+j"},
+    "addFavorite": {"bytes": "\u001b[100;9u", "key": "super+d"},
+    "sidebar": {"bytes": "\u001b[98;9u", "key": "super+b"},
+    "dualPane": {"bytes": "\u001b[117;9u", "key": "super+u"},
+    "splitDirection": {"bytes": "\u001b[105;9u", "key": "super+i"},
+    "hiddenFiles": {"bytes": "\u001b[46;9u", "key": "super+full_stop"},
+    "columns": {"bytes": "\u001b[107;9u", "key": "super+k"},
+    "confirmDelete": {"bytes": "\u001b[120;9u", "key": "super+x"},
+    "settings": {"bytes": "\u001b[44;9u", "key": "super+comma"},
+    "commands": {"bytes": "\u001b[112;9u", "key": "super+p"},
+    "commandDown": {"bytes": "\u001b[57383;1u", "key": "f20"},
+    "commandUp": {"bytes": "\u001b[57384;1u", "key": "f21"},
+    "themeChanged": {"bytes": "\u001b[57387;1u", "key": "f24"}
+  },
+  "titles": [
+    {"title": "DEVFILES;state;1;#1e1e20;Documents%3B%20%C3%A9", "confirmDelete": true, "background": "#1e1e20", "name": "Documents; é"},
+    {"title": "DEVFILES;state;0;#ffffff;Home", "confirmDelete": false, "background": "#ffffff", "name": "Home"}
+  ],
+  "quickLook": {"title": "DEVFILES;quicklook;/a/b%3Bc.txt;/d%20e", "paths": ["/a/b;c.txt", "/d e"]}
+}

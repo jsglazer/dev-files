@@ -1,0 +1,152 @@
+"""Tabs, panes and Views. A View is a named set of the open tabs in both panes."""
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Place:
+    """What a tab shows: a folder, or everything with a Finder tag."""
+
+    folder: Path | None = None
+    tag: str = ""
+
+    @property
+    def title(self) -> str:
+        if self.folder is None:
+            return f"Tag: {self.tag}"
+        return self.folder.name or str(self.folder)
+
+    def to_json(self) -> dict:
+        return {"tag": self.tag} if self.folder is None else {"folder": str(self.folder)}
+
+    @staticmethod
+    def from_json(value: object) -> "Place | None":
+        if isinstance(value, dict):
+            folder, tag = value.get("folder"), value.get("tag")
+            if isinstance(folder, str) and folder.startswith("/"):
+                return Place(folder=Path(folder))
+            if isinstance(tag, str) and tag:
+                return Place(tag=tag)
+        return None
+
+
+@dataclass(frozen=True)
+class PaneTabs:
+    """The tabs of one pane. There is always at least one."""
+
+    places: tuple[Place, ...]
+    active: int = 0
+
+    @property
+    def place(self) -> Place:
+        return self.places[self.active]
+
+    def going_to(self, place: Place) -> "PaneTabs":
+        return replace(self, places=(*self.places[: self.active], place, *self.places[self.active + 1 :]))
+
+    def adding(self, place: Place) -> "PaneTabs":
+        after = self.active + 1
+        return PaneTabs((*self.places[:after], place, *self.places[after:]), after)
+
+    def closing(self, index: int) -> "PaneTabs":
+        if len(self.places) == 1 or not 0 <= index < len(self.places):
+            return self
+        rest = self.places[:index] + self.places[index + 1 :]
+        active = self.active - 1 if index < self.active else self.active
+        return PaneTabs(rest, min(active, len(rest) - 1))
+
+    def showing(self, index: int) -> "PaneTabs":
+        return replace(self, active=index % len(self.places))
+
+    def to_json(self) -> dict:
+        return {"tabs": [place.to_json() for place in self.places], "active": self.active}
+
+    @staticmethod
+    def from_json(value: object) -> "PaneTabs | None":
+        if not isinstance(value, dict) or not isinstance(value.get("tabs"), list):
+            return None
+        places = tuple(place for item in value["tabs"] if (place := Place.from_json(item)))
+        if not places:
+            return None
+        active = value.get("active")
+        return PaneTabs(places, active if type(active) is int and 0 <= active < len(places) else 0)
+
+
+@dataclass(frozen=True)
+class Arrangement:
+    """The tabs of both panes and how the panes are laid out."""
+
+    panes: tuple[PaneTabs, PaneTabs]
+    dual: bool = True
+    # Side by side, or one above the other.
+    side_by_side: bool = True
+
+    def to_json(self) -> dict:
+        return {
+            "panes": [pane.to_json() for pane in self.panes],
+            "dual": self.dual,
+            "side_by_side": self.side_by_side,
+        }
+
+    @staticmethod
+    def from_json(value: object) -> "Arrangement | None":
+        if not isinstance(value, dict) or not isinstance(value.get("panes"), list):
+            return None
+        panes = [PaneTabs.from_json(item) for item in value["panes"]]
+        if len(panes) != 2 or panes[0] is None or panes[1] is None:
+            return None
+        return Arrangement(
+            (panes[0], panes[1]), value.get("dual") is not False, value.get("side_by_side") is not False
+        )
+
+
+class NameTaken(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Library:
+    """The saved Views, in the order they are listed, and the favorite folders."""
+
+    views: dict[str, Arrangement] = field(default_factory=dict)
+    favorites: tuple[Path, ...] = ()
+
+    def saving(self, name: str, arrangement: Arrangement) -> "Library":
+        return replace(self, views={**self.views, name: arrangement})
+
+    def renaming(self, old: str, new: str) -> "Library":
+        if new != old and new in self.views:
+            raise NameTaken(new)
+        return replace(self, views={new if name == old else name: view for name, view in self.views.items()})
+
+    def without_view(self, name: str) -> "Library":
+        return replace(self, views={key: view for key, view in self.views.items() if key != name})
+
+    def adding_favorites(self, folders: Iterable[Path]) -> "Library":
+        return replace(self, favorites=tuple(dict.fromkeys((*self.favorites, *folders))))
+
+    def without_favorite(self, folder: Path) -> "Library":
+        return replace(self, favorites=tuple(path for path in self.favorites if path != folder))
+
+    def to_json(self) -> dict:
+        return {
+            "views": [{"name": name, **view.to_json()} for name, view in self.views.items()],
+            "favorites": [str(path) for path in self.favorites],
+        }
+
+    @staticmethod
+    def from_json(value: object) -> "Library":
+        if not isinstance(value, dict):
+            return Library()
+        views = {}
+        saved = value.get("views")
+        for item in saved if isinstance(saved, list) else []:
+            view = Arrangement.from_json(item)
+            if view and isinstance(item.get("name"), str) and item["name"]:
+                views[item["name"]] = view
+        folders = value.get("favorites")
+        folders = folders if isinstance(folders, list) else []
+        paths = [Path(item) for item in folders if isinstance(item, str) and item.startswith("/")]
+        return Library(views, tuple(dict.fromkeys(paths)))
