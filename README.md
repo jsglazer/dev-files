@@ -14,23 +14,26 @@ Type the start of a name to jump to it. Commands work on the selected items, or 
 | `→` `←` | Expand and collapse the folder at the cursor. On an item inside an expanded folder, `←` goes to that folder |
 | `home` `end` | Top and bottom of the list (`fn` with `←` and `→`) |
 | `tab` `⇧tab` | Go round the sidebar and each pane |
-| `⌃↓` `⌘↓` `⌘O` | Open the folder or file |
-| `⌃↑` `⌘↑` | Go up a folder |
-| `⇧⌘G` | Go to a folder, with the Mac's own dialog |
+| `⌘return` `⌃↓` `⌘↓` `⌘O` | Open the file, or the folder in a new tab |
+| `⌃↑` `⌘↑` | Go up a folder, in the same tab |
+| `⇧⌘G` | Go to a folder in a new tab, with the Mac's own dialog |
 | `⌘←` `⌘→` | Move to the folder in the other pane. With one pane, DevFiles asks where |
 | `⌥⌘←` `⌥⌘→` | Copy to the folder in the other pane |
 | `delete` | Move to the Trash |
 | `⌘delete` | Delete for good, without the Trash. DevFiles always asks first |
 | `⌘U` `⌘Z` | Undo the last copy, move, rename, new item or Trash |
 | `⌘R` | Refresh |
-| `⇧⌘R` `⌘N` `⇧⌘N` | Rename, new folder, new file |
+| `return` `⇧⌘R` | Rename |
+| `⌘N` `⇧⌘N` | New folder, new file |
 | `space` `⌘Y` | Quick Look |
 | `⌥⌘F` | Filter the folder as you type; `esc` clears it |
 | `⇧⌘A` `⌘A` | Select or deselect one item, select all |
-| `⌘T` `⌘W` `⌘[` `⌘]` | New tab, close tab, previous and next tab |
+| `⌘T` `⌘W` | New tab, close tab |
+| `[` `]` | Previous and next tab, with or without `⌘` |
 | `⌘F` | Add the selected folder to the favorites, or the open one if no folder is selected |
 | `⇧⌘F` | Add the selected file to the favorites |
-| `⇧⌘S` `⇧⌘V` | Save the open tabs of both panes as a View, choose a View |
+| `⌘S` | Save the open tabs of both panes in the current View. If there is none, DevFiles asks for a name |
+| `⇧⌘S` `⇧⌘V` | Save the open tabs as a new View, choose a View |
 | `⌘B` | Show or hide the sidebar |
 | `⇧⌘D` | Dropbox: download online-only files now |
 | `⌘.` | Show or hide hidden files |
@@ -43,7 +46,11 @@ macOS uses `⌃↑` and `⌃↓` for Mission Control and App Exposé unless you 
 
 The sidebar lists your Views, favorite folders, favorite files and Finder tags. `→` and `←` expand and collapse the section that the cursor is in, and clicking its title does the same. Files and Tags start collapsed.
 
-`return` or a click opens an item. `delete` removes a View or a favorite from the list, without deleting any files. Right-click a View to rename, duplicate or delete it.
+`return` or a click opens an item. A favorite folder opens in a new tab in the left or top pane. `delete` removes a View or a favorite from the list, without deleting any files. Right-click a View to save the open tabs in it, or to rename, duplicate or delete it.
+
+## Status bar
+
+The left side lists what DevFiles has done. The right side shows the selection, the current View, and how many GB and what percent of the main disk are free. As in Finder, space that macOS can clear when it needs to counts as free.
 
 ## Mouse
 
