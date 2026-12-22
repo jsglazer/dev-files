@@ -345,3 +345,21 @@ def test_files_are_downloaded_before_leaving_the_cloud(operations, tmp_path, mon
     assert not asked
     operations.move([Step(dropbox / "in/x", tmp_path / "out/x")], Progress())
     assert asked == [[dropbox / "in/x"]]
+
+
+def test_locked_files_copy_and_leave_nothing_behind(operations, folders):
+    source, target = folders
+    for item in (source / "file", source / "folder/file"):
+        item.parent.mkdir(exist_ok=True)
+        item.write_text("x")
+        os.chflags(item, stat.UF_IMMUTABLE)
+    try:
+        steps = [Step(source / name, target / name) for name in ("file", "folder")]
+        outcome = operations.copy(steps, Progress())
+        assert not outcome.problems
+        assert (target / "file").read_text() == (target / "folder/file").read_text() == "x"
+        assert (target / "file").stat().st_flags & stat.UF_IMMUTABLE
+        assert no_partials(target)
+    finally:
+        for path in [*source.rglob("*"), *target.rglob("*")]:
+            os.chflags(path, 0)

@@ -164,7 +164,7 @@ class Operations:
         partial = self._partial(step.target.parent)
         try:
             self._copy_tree(step.source, partial, progress)
-            return Change("copy", step.source, step.target, self._place(partial, step))
+            return Change("copy", step.source, step.target, self._place_copy(partial, step))
         except BaseException:
             self._discard(partial)
             raise
@@ -181,7 +181,7 @@ class Operations:
         try:
             self._copy_tree(step.source, partial, progress)
             checked = self._compare(step.source, partial, progress)
-            replaced = self._place(partial, step)
+            replaced = self._place_copy(partial, step)
         except BaseException:
             self._discard(partial)
             raise
@@ -190,6 +190,17 @@ class Operations:
 
     def _relocate(self, source: Path, target: Path, progress: Progress) -> None:
         self._move(Step(source, target), progress)
+
+    def _place_copy(self, partial: Path, step: Step) -> Path | None:
+        """Name a finished copy. The copy of a locked item is locked too, so it is unlocked while it is renamed."""
+        flags = partial.lstat().st_flags
+        if not flags & stat.UF_IMMUTABLE:
+            return self._place(partial, step)
+        os.chflags(partial, flags & ~stat.UF_IMMUTABLE, follow_symlinks=False)
+        replaced = self._place(partial, step)
+        with contextlib.suppress(OSError):
+            os.chflags(step.target, flags, follow_symlinks=False)
+        return replaced
 
     def _place(self, item: Path, step: Step) -> Path | None:
         """Give an item its final name. What it replaces goes to the Trash, and comes back if this fails."""
@@ -288,10 +299,12 @@ class Operations:
         if not partial.name.startswith(PARTIAL_PREFIX) or not os.path.lexists(partial):
             return
         with contextlib.suppress(OSError):
+            os.chflags(partial, 0, follow_symlinks=False)
             if partial.is_symlink() or not partial.is_dir():
                 partial.unlink()
                 return
             for parent, folders, files in os.walk(partial, topdown=True):
+                os.chflags(parent, 0)
                 os.chmod(parent, 0o700)
                 # A copy of a locked file is locked too.
                 for name in files:
