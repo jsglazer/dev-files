@@ -3,6 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
@@ -10,6 +11,8 @@ from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
+
+from .core.entries import display
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,45 @@ class ChoiceDialog[Result](ModalScreen[Result | None]):
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         self.dismiss(self._choices[event.option_index].result)
+
+
+class ListDialog(ModalScreen[int | None]):
+    """A list to choose one row from, in the middle of the screen or at a point on it. Esc or a click beside it gives None."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", show=False)]
+
+    def __init__(
+        self, title: str, rows: Sequence[str], highlighted: int = 0, at: tuple[int, int] | None = None
+    ) -> None:
+        super().__init__()
+        self._title, self._rows, self._highlighted, self._at = title, rows, highlighted, at
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog menu" if self._at else "dialog"):
+            yield Static(Content(display(self._title)), classes="dialog-title")
+            yield OptionList(*(Option(Content(display(row))) for row in self._rows))
+
+    def on_mount(self) -> None:
+        self.query_one(OptionList).highlighted = self._highlighted
+        if self._at:
+            self.styles.align = ("left", "top")
+            self.call_after_refresh(self._place)
+
+    def _place(self) -> None:
+        """Put the menu at the point, or as near as it fits."""
+        menu = self.query_one(".menu")
+        x, y = self._at or (0, 0)
+        menu.styles.offset = (
+            max(0, min(x, self.size.width - menu.outer_size.width)),
+            max(0, min(y, self.size.height - menu.outer_size.height)),
+        )
+
+    def on_click(self, event: events.Click) -> None:
+        if event.widget is self:
+            self.dismiss(None)
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(event.option_index)
 
 
 class PromptDialog(ModalScreen[str | None]):

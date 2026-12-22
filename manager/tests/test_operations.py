@@ -363,3 +363,31 @@ def test_locked_files_copy_and_leave_nothing_behind(operations, folders):
     finally:
         for path in [*source.rglob("*"), *target.rglob("*")]:
             os.chflags(path, 0)
+
+
+def test_delete_keeps_what_links_point_to(tmp_path, operations):
+    kept, doomed = tmp_path / "kept", tmp_path / "doomed"
+    kept.mkdir()
+    (kept / "a").write_text("a")
+    (doomed / "in").mkdir(parents=True)
+    (doomed / "in/b").write_text("b")
+    (doomed / "link").symlink_to(kept)
+    outcome = operations.delete([doomed, tmp_path / "gone"], Progress())
+    assert [change.kind for change in outcome.changes] == ["delete"]
+    assert len(outcome.problems) == 1
+    assert not doomed.exists() and (kept / "a").exists()
+
+
+def test_delete_refuses_another_disk(tmp_path, operations):
+    (tmp_path / "disk").mkdir()
+    (tmp_path / "disk/a").write_text("a")
+    with pytest.raises(OSError, match="another disk"):
+        operations._erase(tmp_path / "disk", -1, Progress())
+    assert (tmp_path / "disk/a").exists()
+
+
+def test_new_file_never_overwrites(tmp_path, operations):
+    (tmp_path / "a").write_text("a")
+    with pytest.raises(FileExistsError):
+        operations.create_file(tmp_path / "a")
+    assert (tmp_path / "a").read_text() == "a"

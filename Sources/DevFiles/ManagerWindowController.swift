@@ -54,6 +54,9 @@ final class ManagerWindowController: NSWindowController, NSWindowDelegate, Local
         fatalError("ManagerWindowController is created in code")
     }
 
+    /// Whether menu commands can reach the manager. They can't while the dialog for choosing a folder is open.
+    var takesCommands: Bool { isRunning && window?.attachedSheet == nil }
+
     func send(_ key: ManagerKey) {
         if isRunning { terminal.send(key.bytes) }
     }
@@ -126,9 +129,25 @@ final class ManagerWindowController: NSWindowController, NSWindowDelegate, Local
         case let .state(name, confirmDelete, _):
             window?.title = name
             confirmsDelete = confirmDelete
+        case let .chooseFolder(start):
+            DispatchQueue.main.async { [weak self] in self?.chooseFolder(from: start) }
         case let .quickLook(paths):
             // The panel takes the keyboard, so let the terminal finish reading first.
             DispatchQueue.main.async { [weak self] in self?.preview(paths) }
+        }
+    }
+
+    private func chooseFolder(from start: String) {
+        guard let window, window.attachedSheet == nil else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.directoryURL = URL(fileURLWithPath: start)
+        panel.prompt = "Go"
+        panel.message = "Choose a folder to show. Press ⇧⌘G again to type a path."
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let self, self.isRunning, let url = panel.url else { return }
+            self.terminal.send(FolderAnswer.bytes(path: url.path))
         }
     }
 

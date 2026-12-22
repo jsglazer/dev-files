@@ -108,10 +108,11 @@ class NameTaken(ValueError):
 
 @dataclass(frozen=True)
 class Library:
-    """The saved Views, in the order they are listed, and the favorite folders."""
+    """The saved Views, in the order they are listed, and the favorite folders and files."""
 
     views: dict[str, Arrangement] = field(default_factory=dict)
     favorites: tuple[Path, ...] = ()
+    files: tuple[Path, ...] = ()
 
     def saving(self, name: str, arrangement: Arrangement) -> "Library":
         return replace(self, views={**self.views, name: arrangement})
@@ -120,6 +121,20 @@ class Library:
         if new != old and new in self.views:
             raise NameTaken(new)
         return replace(self, views={new if name == old else name: view for name, view in self.views.items()})
+
+    def duplicating(self, name: str) -> "Library":
+        """Add a copy of a View under it, named as Finder names copies."""
+        if name not in self.views:
+            return self
+        copy, number = f"{name} copy", 2
+        while copy in self.views:
+            copy, number = f"{name} copy {number}", number + 1
+        views = {}
+        for key, view in self.views.items():
+            views[key] = view
+            if key == name:
+                views[copy] = view
+        return replace(self, views=views)
 
     def without_view(self, name: str) -> "Library":
         return replace(self, views={key: view for key, view in self.views.items() if key != name})
@@ -130,10 +145,17 @@ class Library:
     def without_favorite(self, folder: Path) -> "Library":
         return replace(self, favorites=tuple(path for path in self.favorites if path != folder))
 
+    def adding_files(self, files: Iterable[Path]) -> "Library":
+        return replace(self, files=tuple(dict.fromkeys((*self.files, *files))))
+
+    def without_file(self, file: Path) -> "Library":
+        return replace(self, files=tuple(path for path in self.files if path != file))
+
     def to_json(self) -> dict:
         return {
             "views": [{"name": name, **view.to_json()} for name, view in self.views.items()],
             "favorites": [str(path) for path in self.favorites],
+            "files": [str(path) for path in self.files],
         }
 
     @staticmethod
@@ -146,7 +168,10 @@ class Library:
             view = Arrangement.from_json(item)
             if view and isinstance(item.get("name"), str) and item["name"]:
                 views[item["name"]] = view
-        folders = value.get("favorites")
-        folders = folders if isinstance(folders, list) else []
-        paths = [Path(item) for item in folders if isinstance(item, str) and item.startswith("/")]
-        return Library(views, tuple(dict.fromkeys(paths)))
+        return Library(views, _paths(value.get("favorites")), _paths(value.get("files")))
+
+
+def _paths(value: object) -> tuple[Path, ...]:
+    listed = value if isinstance(value, list) else []
+    paths = [Path(item) for item in listed if isinstance(item, str) and item.startswith("/")]
+    return tuple(dict.fromkeys(paths))

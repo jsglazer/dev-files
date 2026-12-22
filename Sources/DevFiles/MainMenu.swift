@@ -5,13 +5,15 @@ import DevFilesCore
 enum MainMenu {
     private static let up = String(UnicodeScalar(NSUpArrowFunctionKey).map(Character.init) ?? " ")
     private static let down = String(UnicodeScalar(NSDownArrowFunctionKey).map(Character.init) ?? " ")
+    private static let left = String(UnicodeScalar(NSLeftArrowFunctionKey).map(Character.init) ?? " ")
+    private static let right = String(UnicodeScalar(NSRightArrowFunctionKey).map(Character.init) ?? " ")
 
     static func make(profileMenu: NSMenu) -> NSMenu {
         let main = NSMenu()
         add("DevFiles", to: main, [
             item("About DevFiles", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
-            key("Settings…", .settings, ","),
+            key("Settings…", .settings),
             .separator(),
             item("Hide DevFiles", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -21,24 +23,29 @@ enum MainMenu {
         ])
         add("File", to: main, fileItems)
         add("Edit", to: main, [
-            key("Undo Last Change", .undo, "z"),
+            key("Undo Last Change", .undo, "u"),
+            alsoKey(.undo, "z"),
             .separator(),
             item("Paste Text", #selector(AppDelegate.pasteText), "v"),
             key("Select All", .selectAll, "a"),
+            key("Select or Deselect Item", .toggleMark, "a", [.command, .shift]),
             .separator(),
-            key("Filter…", .filter, "f"),
+            key("Filter…", .filter, "f", [.command, .option]),
         ])
         add("View", to: main, viewItems(profileMenu))
         add("Go", to: main, [
             key("Enclosing Folder", .goUp, up),
             key("Open Selected", .open, down),
+            key("Go to Folder…", .goToFolder, "g", [.command, .shift]),
             .separator(),
             key("Previous Tab", .previousTab, "["),
             key("Next Tab", .nextTab, "]"),
             .separator(),
-            key("Go to Views", .showViews, "j"),
-            key("Save View…", .saveView, "s"),
-            key("Add to Favorites", .addFavorite, "d"),
+            key("Views…", .showViews, "v", [.command, .shift]),
+            key("Save View…", .saveView, "s", [.command, .shift]),
+            .separator(),
+            key("Add Folder to Favorites", .addFavorite, "f"),
+            key("Add File to Favorites", .addFavoriteFile, "f", [.command, .shift]),
         ])
         NSApp.windowsMenu = add("Window", to: main, [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
@@ -51,26 +58,36 @@ enum MainMenu {
         [
             key("Open", .open, "o"),
             key("Quick Look", .quickLook, "y"),
-            key("Show in Finder", .reveal, "r"),
-            key("Download Now", .download, "l"),
+            key("Show in Finder", .reveal),
+            key("Download Online-Only Files", .download, "d", [.command, .shift]),
             .separator(),
             key("New Tab", .newTab, "t"),
             key("Close Tab", .closeTab, "w"),
             key("New Folder…", .newFolder, "n"),
-            key("Rename…", .rename, "e"),
+            key("New File…", .newFile, "n", [.command, .shift]),
+            key("Rename…", .rename, "r", [.command, .shift]),
             .separator(),
-            key("Move to Trash", .trash, "\u{8}"),
-            key("Ask Before Moving to Trash", .confirmDelete, ""),
+            key("Move to Other Pane", .move, right),
+            alsoKey(.move, left),
+            key("Copy to Other Pane", .copy, right, [.command, .option]),
+            alsoKey(.copy, left, [.command, .option]),
+            .separator(),
+            // The Delete key does this too. It isn't shown, because a menu would take it from text fields.
+            key("Move to Trash", .trash),
+            key("Delete Immediately…", .delete, "\u{8}"),
+            key("Ask Before Moving to Trash", .confirmDelete),
         ]
     }
 
     private static func viewItems(_ profileMenu: NSMenu) -> [NSMenuItem] {
         [
-            key("Toggle Sidebar", .sidebar, "b"),
-            key("One or Two Panes", .dualPane, "u"),
-            key("Side by Side or Stacked", .splitDirection, "i"),
+            key("Refresh", .refresh, "r"),
             .separator(),
-            key("Columns…", .columns, "k"),
+            key("Toggle Sidebar", .sidebar, "b"),
+            key("One or Two Panes", .dualPane),
+            key("Side by Side or Stacked", .splitDirection),
+            .separator(),
+            key("Columns…", .columns),
             key("Toggle Hidden Files", .hiddenFiles, "."),
             key("All Commands…", .commands, "p"),
             .separator(),
@@ -98,9 +115,21 @@ enum MainMenu {
     }
 
     /// A command that the file manager carries out.
-    private static func key(_ title: String, _ key: ManagerKey, _ equivalent: String) -> NSMenuItem {
-        let made = item(title, #selector(AppDelegate.sendKey), equivalent)
+    private static func key(
+        _ title: String, _ key: ManagerKey, _ equivalent: String = "", _ modifiers: NSEvent.ModifierFlags = .command
+    ) -> NSMenuItem {
+        let made = item(title, #selector(AppDelegate.sendKey), equivalent, modifiers)
         made.representedObject = key.rawValue
+        return made
+    }
+
+    /// A second shortcut for a command. A menu item shows only one.
+    private static func alsoKey(
+        _ command: ManagerKey, _ equivalent: String, _ modifiers: NSEvent.ModifierFlags = .command
+    ) -> NSMenuItem {
+        let made = key("", command, equivalent, modifiers)
+        made.isHidden = true
+        made.allowsKeyEquivalentWhenHidden = true
         return made
     }
 

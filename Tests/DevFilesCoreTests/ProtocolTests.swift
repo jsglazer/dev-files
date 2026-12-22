@@ -6,9 +6,13 @@ private struct Shared: Decodable {
     struct Key: Decodable { let bytes: String }
     struct Title: Decodable { let title: String; let confirmDelete: Bool; let background: String; let name: String }
     struct QuickLook: Decodable { let title: String; let paths: [String] }
+    struct ChooseFolder: Decodable { let title: String; let path: String }
+    struct GoTo: Decodable { let text: String; let path: String }
     let keys: [String: Key]
     let titles: [Title]
     let quickLook: QuickLook
+    let chooseFolder: ChooseFolder
+    let goTo: GoTo
 
     static func load() throws -> Shared {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -29,11 +33,13 @@ private struct Shared: Decodable {
         #expect(Report(title: item.title) == .state(name: item.name, confirmDelete: item.confirmDelete, background: color))
     }
     #expect(Report(title: shared.quickLook.title) == .quickLook(shared.quickLook.paths))
+    #expect(Report(title: shared.chooseFolder.title) == .chooseFolder(start: shared.chooseFolder.path))
+    #expect(FolderAnswer.text(path: shared.goTo.path) == shared.goTo.text)
 }
 
 @Test(arguments: [
     "", "zsh", "DEVFILES;state;1;#1e1e20", "DEVFILES;state;2;#1e1e20;a", "DEVFILES;state;1;red;a", "OTHER;state;1;#1e1e20;a",
-    "DEVFILES;quicklook;", "DEVFILES;quicklook;relative", "DEVFILES;other;x",
+    "DEVFILES;quicklook;", "DEVFILES;quicklook;relative", "DEVFILES;other;x", "DEVFILES;choosefolder;relative",
 ])
 func ignoresOtherTitles(title: String) {
     #expect(Report(title: title) == nil)

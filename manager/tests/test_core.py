@@ -14,7 +14,9 @@ from devfiles.core.entries import (
     arrange,
     count_text,
     display,
+    find_typed,
     natural,
+    outline,
     short,
     size_text,
 )
@@ -275,3 +277,28 @@ def test_every_colour_used_is_a_token():
     for name in ("filelist", "pane", "sidebar", "app"):
         used |= set(re.findall(r'(?:colors|ds)\["([a-z0-9-]+)"\]', (SOURCE / f"{name}.py").read_text()))
     assert used | set(tags.COLOR_TOKENS.values()) <= known.keys()
+
+
+def test_file_favorites_and_duplicated_views():
+    home = PaneTabs((Place(folder=Path("/")),))
+    library = Library(files=(Path("/a.txt"),)).saving("A", Arrangement((home, home)))
+    library = library.saving("B", Arrangement((home, home))).duplicating("A").duplicating("A")
+    assert list(library.views) == ["A", "A copy 2", "A copy", "B"]
+    assert Library.from_json(library.to_json()) == library
+    assert not library.without_file(Path("/a.txt")).files
+
+
+def test_outline_keeps_folders_with_a_match_inside():
+    folder, other = Entry(Path("/f"), is_folder=True), Entry(Path("/z"))
+    inside = {folder.path: [Entry(Path("/f/match")), Entry(Path("/f/no"))]}
+    rows = outline([other, folder], inside, Layout())
+    assert [(row.name, row.depth) for row in rows] == [("f", 0), ("match", 1), ("no", 1), ("z", 0)]
+    assert rows[0].is_expanded and not rows[3].is_expanded
+    assert [row.name for row in outline([other, folder], inside, Layout(), "MAT")] == ["f", "match"]
+
+
+def test_find_typed():
+    listed = ["Beta", "alpha", "az", "b 2", "7"]
+    assert [find_typed(listed, typed, 0) for typed in ("a", "AZ", "b ", "7", "q")] == [1, 2, 3, 4, None]
+    assert find_typed(listed, "aa", 1) == 2
+    assert find_typed(listed, "aa", 2) == 1

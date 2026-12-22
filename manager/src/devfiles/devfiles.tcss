@@ -25,6 +25,8 @@ FileList { height: 1fr; background: $ds-bg; color: $ds-fg; scrollbar-size-vertic
 
 ModalScreen { align: center middle; background: $ds-bg 60%; }
 .dialog { width: 72; max-width: 95%; height: auto; max-height: 90%; padding: 1 2; background: $ds-raised; border: round $ds-border; }
+.menu { width: 28; padding: 0 1; }
+.menu OptionList { margin-top: 0; }
 .dialog-title { color: $ds-fg; text-style: bold; }
 .dialog-detail { color: $ds-muted; margin-top: 1; }
 .dialog-problem { color: $ds-error; }

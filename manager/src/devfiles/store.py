@@ -23,6 +23,8 @@ class Settings:
     same_columns: bool = True
     hidden_files: bool = False
     sidebar: bool = True
+    # The sections of the sidebar that are collapsed.
+    collapsed: frozenset[str] = frozenset({"Files", "Tags"})
     layout: Layout = field(default_factory=Layout)
     folder_layouts: dict[str, Layout] = field(default_factory=dict)
 
@@ -40,6 +42,7 @@ class Settings:
             "same_columns": self.same_columns,
             "hidden_files": self.hidden_files,
             "sidebar": self.sidebar,
+            "collapsed": sorted(self.collapsed),
             "layout": self.layout.to_json(),
             "folder_layouts": {key: layout.to_json() for key, layout in self.folder_layouts.items()},
         }
@@ -49,11 +52,15 @@ class Settings:
         if not isinstance(value, dict):
             return Settings()
         folders = value.get("folder_layouts")
+        collapsed = value.get("collapsed")
         return Settings(
             confirm_delete=value.get("confirm_delete") is not False,
             same_columns=value.get("same_columns") is not False,
             hidden_files=value.get("hidden_files") is True,
             sidebar=value.get("sidebar") is not False,
+            collapsed=frozenset(name for name in collapsed if isinstance(name, str))
+            if isinstance(collapsed, list)
+            else Settings.collapsed,
             layout=Layout.from_json(value.get("layout")),
             folder_layouts={
                 key: Layout.from_json(item)

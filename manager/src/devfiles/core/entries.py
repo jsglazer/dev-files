@@ -1,8 +1,8 @@
 """What a pane lists, and how it is sorted, filtered and written out."""
 
 import unicodedata
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -38,6 +38,9 @@ class Entry:
     # True for a file whose contents are only in the cloud, False for one that is on this Mac, and None where
     # that isn't known or doesn't apply.
     online_only: bool | None = None
+    # Where it is in a list with expanded folders: how many folders it is inside, and whether it is expanded.
+    depth: int = 0
+    is_expanded: bool = False
 
     @property
     def name(self) -> str:
@@ -118,6 +121,50 @@ def arrange(entries: Iterable[Entry], layout: Layout, pattern: str = "", hidden:
         shown.sort(key=lambda entry: _value(entry, layout.sort), reverse=layout.reverse)
     shown.sort(key=lambda entry: not entry.is_folder)
     return shown
+
+
+def outline(
+    entries: Iterable[Entry],
+    inside: Mapping[Path, list[Entry]],
+    layout: Layout,
+    pattern: str = "",
+    hidden: bool = False,
+) -> list[Entry]:
+    """The rows to show, with the contents of each expanded folder under it.
+
+    `inside` has the contents of the expanded folders. A folder also stays when only something in it matches.
+    """
+    listed = list(entries)
+    # In a list of tagged items, one can also be inside another.
+    top = {entry.path for entry in listed}
+
+    def rows(items: Iterable[Entry], depth: int) -> list[Entry]:
+        items = list(items)
+        matching = {entry.path for entry in arrange(items, layout, pattern, hidden)}
+        found = []
+        for entry in arrange(items, layout, hidden=hidden):
+            if depth and entry.path in top:
+                continue
+            contents = inside.get(entry.path) if entry.is_folder else None
+            below = rows(contents, depth + 1) if contents else []
+            if below or entry.path in matching:
+                found += [replace(entry, depth=depth, is_expanded=contents is not None), *below]
+        return found
+
+    return rows(listed, 0)
+
+
+def find_typed(names: list[str], typed: str, cursor: int) -> int | None:
+    """The row that typing goes to: the first name that starts with it. Repeating one character goes on to the next."""
+    folded = [unicodedata.normalize("NFC", name).casefold() for name in names]
+    wanted = unicodedata.normalize("NFC", typed).casefold()
+    for index, name in enumerate(folded):
+        if name.startswith(wanted):
+            return index
+    if len(set(wanted)) == 1:
+        matches = [index for index, name in enumerate(folded) if name.startswith(wanted[0])]
+        return next((index for index in matches if index > cursor), matches[0] if matches else None)
+    return None
 
 
 def _value(entry: Entry, column: str):

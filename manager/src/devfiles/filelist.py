@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic
 
 from rich.cells import cell_len, set_cell_size
 from rich.segment import Segment
@@ -13,7 +14,7 @@ from textual.scroll_view import ScrollView
 from textual.strip import Strip
 from textual.widget import Widget
 
-from .core.entries import TITLES, Entry, Layout, date_text, display, size_text
+from .core.entries import TITLES, Entry, Layout, date_text, display, find_typed, size_text
 from .core.tags import COLOR_TOKENS
 
 WIDTHS = {"size": 9, "tag": 16, "kind": 20, "modified": 17, "created": 17}
@@ -21,6 +22,9 @@ WIDTHS = {"size": 9, "tag": 16, "kind": 20, "modified": 17, "created": 17}
 NARROW = {"size": 8, "tag": 10, "kind": 10, "modified": 11, "created": 11}
 MIN_NAME = 18
 ICON_WIDTH = 4
+INDENT = 2
+# Characters typed within this many seconds of each other make up one name.
+TYPING_PAUSE = 1.0
 
 
 def shown_columns(layout: Layout, width: int) -> list[tuple[str, int]]:
@@ -88,6 +92,12 @@ class FileList(ScrollView, can_focus=True, inherit_bindings=False):
         files: "FileList"
 
     @dataclass
+    class Previewed(Message):
+        """Space was pressed."""
+
+        files: "FileList"
+
+    @dataclass
     class Dragging(Message):
         """Items are being dragged over a point on the screen."""
 
@@ -112,6 +122,8 @@ class FileList(ScrollView, can_focus=True, inherit_bindings=False):
         self.drop_row: int | None = None
         self.drag_paths: list[Path] = []
         self._anchor = 0
+        self._typed = ""
+        self._typed_at = 0.0
         self._pressed: tuple[int, int, int] | None = None
 
     # ---------- Contents ----------
@@ -134,6 +146,7 @@ class FileList(ScrollView, can_focus=True, inherit_bindings=False):
     def reset(self) -> None:
         """Forget the cursor and selection, for a different folder."""
         self.entries, self.marked, self.cursor, self._anchor = [], set(), 0, 0
+        self._typed = ""
         self.stop_drag()
         self.scroll_to(0, 0, animate=False)
 
@@ -185,6 +198,24 @@ class FileList(ScrollView, can_focus=True, inherit_bindings=False):
     def _reveal(self) -> None:
         self.scroll_to_region(Region(0, self.cursor, 1, 1), animate=False, force=True)
 
+    # ---------- Typing a name ----------
+
+    def on_key(self, event: events.Key) -> None:
+        if not event.is_printable or event.character is None:
+            self._typed = ""
+            return
+        event.stop()
+        if monotonic() - self._typed_at > TYPING_PAUSE:
+            self._typed = ""
+        if event.character == " " and not self._typed:
+            self.post_message(self.Previewed(self))
+            return
+        self._typed += event.character
+        self._typed_at = monotonic()
+        row = find_typed([entry.name for entry in self.entries], self._typed, self.cursor)
+        if row is not None:
+            self.move(row)
+
     # ---------- Drawing ----------
 
     def on_resize(self) -> None:
@@ -225,14 +256,16 @@ class FileList(ScrollView, can_focus=True, inherit_bindings=False):
             return base if on_accent else base + Style(color=colors[token])
 
         if name == "name":
-            icon = "▸" if entry.is_folder else "↪" if entry.is_link else " "
+            icon = ("▾" if entry.is_expanded else "▸") if entry.is_folder else "↪" if entry.is_link else " "
             cloud = {True: "☁", False: "✓", None: " "}[entry.online_only]
             mark = "•" if entry.path in self.marked else " "
             style = tinted("link") if entry.is_folder else base
+            # However deep it is, some of the name stays in view.
+            indent = max(0, min(entry.depth * INDENT, width - MIN_NAME))
             return [
-                Segment(f"{mark}{icon}", style),
+                Segment(f"{mark}{' ' * indent}{icon}", style),
                 Segment(f"{cloud} ", tinted("info" if entry.online_only else "success")),
-                Segment(fit(display(entry.name), width - ICON_WIDTH), style),
+                Segment(fit(display(entry.name), max(0, width - ICON_WIDTH - indent)), style),
             ]
         if name == "tag":
             segments, room = [], width - 1

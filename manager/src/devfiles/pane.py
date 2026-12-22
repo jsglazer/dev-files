@@ -17,7 +17,7 @@ from textual.widget import Widget
 from textual.widgets import Input, Static
 
 from . import scan
-from .core.entries import Entry, Layout, arrange, display, short
+from .core.entries import Entry, Layout, display, outline, short
 from .core.views import PaneTabs, Place
 from .filelist import FileList, Header, fit
 from .operations import describe
@@ -91,6 +91,13 @@ class Pane(Vertical):
     class Loaded(Message):
         pane: "Pane"
 
+    @dataclass
+    class NotExpanded(Message):
+        """A folder in the list couldn't be read."""
+
+        folder: Path
+        problem: str
+
     def __init__(self, tabs: PaneTabs, cloud: Path, **options) -> None:
         super().__init__(**options)
         self.tabs = tabs
@@ -98,7 +105,10 @@ class Pane(Vertical):
         self.pattern = ""
         self._cloud = cloud
         self._layout: Callable[[str], tuple[Layout, bool]] = lambda _: (Layout(), False)
-        self._signature: int | None = None
+        # The folders expanded in the list, and the contents of those that are in this one.
+        self.expanded: set[Path] = set()
+        self.inside: dict[Path, list[Entry]] = {}
+        self._signatures: dict[Path, int | None] = {}
         # Where the cursor was in the folders of this session.
         self._remembered: dict[Place, Path] = {}
         self._shown: Place | None = None
@@ -141,8 +151,7 @@ class Pane(Vertical):
             self._remembered[self._shown] = self.files.current.path
         self.tabs = tabs
         if self._shown != tabs.place:
-            self.everything = []
-            self._signature = None
+            self.everything, self.inside, self._signatures = [], {}, {}
             self.clear_filter()
             self.files.reset()
             self.files.show([], self._layout(self.key)[0], "Loading…")
@@ -160,37 +169,86 @@ class Pane(Vertical):
         """Read the folder again without holding up the screen. A newer request replaces this one."""
         place = self.place
         problem = ""
+        signatures: dict[Path, int | None] = {}
         try:
             if place.folder:
                 # Taken first, so that a change during the scan is noticed later.
-                self._signature = await asyncio.to_thread(scan.signature, place.folder)
+                signatures[place.folder] = await asyncio.to_thread(scan.signature, place.folder)
                 found = await asyncio.to_thread(scan.folder, place.folder, self._cloud)
             else:
                 found = await asyncio.to_thread(scan.tagged, place.tag, self._cloud)
         except OSError as error:
             found, problem = [], f"Can't show this folder: {describe(error)}"
+        inside, failed = await asyncio.to_thread(self._read_expanded, found, signatures)
         layout, hidden = self._layout(self.key)
-        listed = await asyncio.to_thread(arrange, found, layout, self.pattern, hidden)
+        listed = await asyncio.to_thread(outline, found, inside, layout, self.pattern, hidden)
         # The person may have gone elsewhere while this was reading.
         if place != self.place:
             return
-        self.everything = found
+        self.everything, self.inside, self._signatures = found, inside, signatures
+        for folder, text in failed.items():
+            self.expanded.discard(folder)
+            self.post_message(self.NotExpanded(folder, text))
         self._show(listed, layout, problem, select)
         self.post_message(self.Loaded(self))
 
+    def _read_expanded(
+        self, found: list[Entry], signatures: dict[Path, int | None]
+    ) -> tuple[dict[Path, list[Entry]], dict[Path, str]]:
+        """The contents of the expanded folders among some items, and why any couldn't be read."""
+        inside: dict[Path, list[Entry]] = {}
+        failed: dict[Path, str] = {}
+        wanted = frozenset(self.expanded)
+        pending = list(found)
+        while pending:
+            entry = pending.pop()
+            if entry.path not in wanted or not entry.is_folder or entry.path in inside:
+                continue
+            signatures[entry.path] = scan.signature(entry.path)
+            try:
+                inside[entry.path] = scan.folder(entry.path, self._cloud)
+            except OSError as error:
+                failed[entry.path] = describe(error)
+                continue
+            pending += inside[entry.path]
+        return inside, failed
+
     async def reload_if_changed(self) -> None:
-        folder = self.place.folder
-        if (
-            folder
-            and self._signature != await asyncio.to_thread(scan.signature, folder)
-            and folder == self.place.folder
-        ):
+        place, before = self.place, self._signatures
+        now = await asyncio.to_thread(lambda: {folder: scan.signature(folder) for folder in before})
+        if now != before and place == self.place and before is self._signatures:
             self.reload()
+
+    # ---------- Expanding folders ----------
+
+    def expand(self) -> None:
+        """Show the contents of the folder at the cursor under it."""
+        entry = self.files.current
+        if entry and entry.is_folder and not entry.is_expanded:
+            self.expanded.add(entry.path)
+            self.reload()
+
+    def collapse(self) -> None:
+        """Hide the contents of the folder at the cursor, or go to the folder that the item is in."""
+        entry = self.files.current
+        if entry is None:
+            return
+        if entry.is_expanded:
+            self.expanded.discard(entry.path)
+            self.inside.pop(entry.path, None)
+            self._signatures.pop(entry.path, None)
+            self.rearrange()
+            # A read that is under way may still include it.
+            self.reload()
+        elif entry.depth:
+            above = range(self.files.cursor - 1, -1, -1)
+            self.files.move(next(row for row in above if self.files.entries[row].depth < entry.depth))
 
     def rearrange(self) -> None:
         """Show the same files with other columns, order or filter."""
         layout, hidden = self._layout(self.key)
-        self._show(arrange(self.everything, layout, self.pattern, hidden), layout, "", None)
+        rows = outline(self.everything, self.inside, layout, self.pattern, hidden)
+        self._show(rows, layout, "", None)
 
     def _show(self, entries: list[Entry], layout: Layout, problem: str, select: Path | None) -> None:
         empty = "Nothing matches" if self.pattern else "Nothing here"

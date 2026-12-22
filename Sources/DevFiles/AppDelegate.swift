@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             if item.representedObject as? String == ManagerKey.confirmDelete.rawValue {
                 item.state = controller?.confirmsDelete == true ? .on : .off
             }
-            return controller?.isRunning == true
+            return controller?.takesCommands == true
         }
         return true
     }

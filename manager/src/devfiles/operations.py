@@ -5,6 +5,7 @@ The rules it keeps:
 * Nothing is ever overwritten. An item that is replaced goes to the Trash first.
 * A copy is made under a temporary name in the destination folder and gets its real name when it is complete.
 * A move to another disk removes the original only after comparing every byte of the copy with it.
+* `delete` erases items for good. It is only called after the person confirmed it, and never leaves the item's disk.
 * Nothing else is removed, except the unfinished copies that this module made itself.
 """
 
@@ -54,7 +55,7 @@ class Progress:
 class Change:
     """One finished change, with what is needed to undo it."""
 
-    kind: str  # "copy", "move", "trash" or "create"
+    kind: str  # "copy", "move", "trash", "create" or "delete", which can't be undone
     before: Path | None
     after: Path
     # Where the item that was replaced is in the Trash.
@@ -86,6 +87,15 @@ class Operations:
 
         return self._each(paths, progress, "Moving to the Trash", one)
 
+    def delete(self, paths: Iterable[Path], progress: Progress) -> Outcome:
+        """Erase items without the Trash. This can't be undone."""
+
+        def one(path: Path, progress: Progress) -> Change:
+            self._erase(path, path.parent.stat().st_dev, progress)
+            return Change("delete", path, path)
+
+        return self._each(paths, progress, "Deleting", one)
+
     def rename(self, source: Path, target: Path) -> Change:
         if source.name != target.name and same_name(source.name, target.name) and _same_item(source, target):
             # Only the case or accents differ, so the item in the way is this one.
@@ -104,6 +114,10 @@ class Operations:
         path.mkdir()
         return Change("create", None, path)
 
+    def create_file(self, path: Path) -> Change:
+        path.touch(exist_ok=False)
+        return Change("create", None, path)
+
     def download(self, paths: Iterable[Path], progress: Progress) -> Outcome:
         """Read online-only files, which makes macOS download them. Nothing is changed."""
 
@@ -115,7 +129,7 @@ class Operations:
         return self._each(paths, progress, "Downloading", one)
 
     def undo(self, changes: Iterable[Change], progress: Progress) -> Outcome:
-        """Take back changes, last one first. Copies and new folders go to the Trash."""
+        """Take back changes, last one first. Copies and new items go to the Trash."""
 
         def one(change: Change, progress: Progress) -> Change:
             if change.kind in {"copy", "create"}:
@@ -227,6 +241,19 @@ class Operations:
                 while file.read(_CHUNK):
                     progress.check()
         progress.check()
+
+    def _erase(self, path: Path, device: int, progress: Progress) -> None:
+        """Remove an item and what is in it. Links are removed, not followed. The first problem stops it."""
+        progress.check()
+        info = path.lstat()
+        if not stat.S_ISDIR(info.st_mode):
+            path.unlink()
+            return
+        if info.st_dev != device:
+            raise OSError(errno.EXDEV, "It contains or is another disk", str(path))
+        for name in os.listdir(path):
+            self._erase(path / name, device, progress)
+        path.rmdir()
 
     def _copy_tree(self, source: Path, target: Path, progress: Progress) -> None:
         progress.check()

@@ -23,6 +23,7 @@ public struct PageColor: Equatable, Sendable {
 public enum Report: Equatable, Sendable {
     case state(name: String, confirmDelete: Bool, background: PageColor)
     case quickLook([String])
+    case chooseFolder(start: String)
 
     /// Returns nil for a title that is not a report.
     public init?(title: String) {
@@ -38,6 +39,9 @@ public enum Report: Equatable, Sendable {
             let paths = fields.dropFirst(2).compactMap(\.removingPercentEncoding).filter { $0.hasPrefix("/") }
             if paths.isEmpty { return nil }
             self = .quickLook(paths)
+        case "choosefolder":
+            guard fields.count == 3, let path = fields[2].removingPercentEncoding, path.hasPrefix("/") else { return nil }
+            self = .chooseFolder(start: path)
         default:
             return nil
         }
@@ -47,54 +51,73 @@ public enum Report: Equatable, Sendable {
 /// Keys that the menus and the mouse send to the file manager. `protocol/keys.json` lists the same ones, and the
 /// tests on both sides check against it.
 public enum ManagerKey: String, CaseIterable, Sendable {
-    case goUp, open, quit, newTab, closeTab, previousTab, nextTab, newFolder, rename, trash, undo, selectAll, filter
-    case quickLook, reveal, download, saveView, showViews, addFavorite, sidebar, dualPane, splitDirection, hiddenFiles
-    case columns, confirmDelete, settings, commands, commandDown, commandUp, themeChanged
+    case goUp, open, goToFolder, quit, newTab, closeTab, previousTab, nextTab, newFolder, newFile, rename, move, copy
+    case trash, delete, undo, refresh, selectAll, toggleMark, filter, quickLook, download, saveView, showViews
+    case addFavorite, addFavoriteFile, sidebar, hiddenFiles, commands, dualPane, splitDirection, reveal, columns
+    case settings, confirmDelete, commandDown, commandUp, themeChanged
 
     public var bytes: [UInt8] {
-        Array("\u{1B}[\(code)".utf8)
+        Array("\u{1B}[\(Self.codes[self] ?? "")".utf8)
     }
 
-    private var code: String {
-        switch self {
-        case .goUp: "1;9A"
-        case .open: "1;9B"
-        case .trash: "127;9u"
-        case .commandDown: "57383;1u"
-        case .commandUp: "57384;1u"
-        case .themeChanged: "57387;1u"
-        default: "\(letter.value);9u"
-        }
+    /// The part after the semicolon is the modifiers: 9 is ⌘, 10 is ⇧⌘ and 11 is ⌥⌘. The commands with 1 have no
+    /// shortcut, or one that also edits text, so they use function keys that no keyboard has.
+    private static let codes: [ManagerKey: String] = [
+        .goUp: "1;9A",
+        .open: "1;9B",
+        .move: "1;9D",
+        .copy: "1;11D",
+        .delete: "127;9u",
+        .quit: letter("q"),
+        .newTab: letter("t"),
+        .closeTab: letter("w"),
+        .previousTab: letter("["),
+        .nextTab: letter("]"),
+        .newFolder: letter("n"),
+        .undo: letter("u"),
+        .refresh: letter("r"),
+        .selectAll: letter("a"),
+        .quickLook: letter("y"),
+        .addFavorite: letter("f"),
+        .sidebar: letter("b"),
+        .hiddenFiles: letter("."),
+        .commands: letter("p"),
+        .goToFolder: letter("g", 10),
+        .newFile: letter("n", 10),
+        .rename: letter("r", 10),
+        .toggleMark: letter("a", 10),
+        .download: letter("d", 10),
+        .saveView: letter("s", 10),
+        .showViews: letter("v", 10),
+        .addFavoriteFile: letter("f", 10),
+        .filter: letter("f", 11),
+        .commandDown: "57383;1u",
+        .commandUp: "57384;1u",
+        .themeChanged: "57387;1u",
+        .dualPane: "57388;1u",
+        .splitDirection: "57389;1u",
+        .reveal: "57390;1u",
+        .columns: "57391;1u",
+        .settings: "57392;1u",
+        .trash: "57393;1u",
+        .confirmDelete: "57394;1u",
+    ]
+
+    private static func letter(_ letter: Unicode.Scalar, _ modifiers: Int = 9) -> String {
+        "\(letter.value);\(modifiers)u"
+    }
+}
+
+/// The answer to `Report.chooseFolder`, sent as pasted text.
+public enum FolderAnswer {
+    public static func text(path: String) -> String {
+        // Escaping everything unusual keeps control characters out of the terminal.
+        let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/")
+        return "DEVFILES;goto;\(path.addingPercentEncoding(withAllowedCharacters: plain) ?? "")"
     }
 
-    private var letter: Unicode.Scalar {
-        switch self {
-        case .quit: "q"
-        case .newTab: "t"
-        case .closeTab: "w"
-        case .previousTab: "["
-        case .nextTab: "]"
-        case .newFolder: "n"
-        case .rename: "e"
-        case .undo: "z"
-        case .selectAll: "a"
-        case .filter: "f"
-        case .quickLook: "y"
-        case .reveal: "r"
-        case .download: "l"
-        case .saveView: "s"
-        case .showViews: "j"
-        case .addFavorite: "d"
-        case .sidebar: "b"
-        case .dualPane: "u"
-        case .splitDirection: "i"
-        case .hiddenFiles: "."
-        case .columns: "k"
-        case .confirmDelete: "x"
-        case .settings: ","
-        case .commands: "p"
-        case .goUp, .open, .trash, .commandDown, .commandUp, .themeChanged: "\0"
-        }
+    public static func bytes(path: String) -> [UInt8] {
+        Array("\u{1B}[200~\(text(path: path))\u{1B}[201~".utf8)
     }
 }
 
