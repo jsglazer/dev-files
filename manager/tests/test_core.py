@@ -280,6 +280,12 @@ def test_path_colour_falls_back_to_the_profiles_muted():
     assert theme.flatten("", default)["path"] == theme.flatten("", default)["muted"]
 
 
+def test_colours_can_have_decimals():
+    default = (SOURCE / "default-dark.css").read_text()
+    css = "--ds-bg: #000000; --ds-selection: rgba(151.79, 17.93, 300.5, 1);"
+    assert theme.flatten(css, default)["selection"] == "#9812ff"
+
+
 def test_every_colour_used_is_a_token():
     import re
 

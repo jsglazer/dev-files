@@ -175,6 +175,10 @@ class DevFilesApp(App[None]):
             )
         )
         self.theme = name
+        # Textual redraws only what its style sheet changes, but several widgets take colours from `ds` themselves.
+        for screen in self.screen_stack:
+            for widget in screen.walk_children(with_self=True):
+                widget.refresh()
         self._report()
 
     # ---------- The panes ----------

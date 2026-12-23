@@ -4,7 +4,8 @@ import re
 
 _TOKEN = re.compile(r"--ds-([a-z0-9-]+)\s*:\s*([^;{}]+);")
 _HEX = re.compile(r"#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
-_RGB = re.compile(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)")
+_PART = r"\s*(\d+(?:\.\d+)?)\s*"
+_RGB = re.compile(rf"rgba?\({_PART},{_PART},{_PART}(?:,\s*([\d.]+)\s*)?\)")
 Color = tuple[int, int, int, float]
 
 
@@ -30,7 +31,7 @@ def _color(value: str) -> Color | None:
         red, green, blue = (int(digits[index : index + 2], 16) for index in (0, 2, 4))
         return red, green, blue, int(digits[6:], 16) / 255 if len(digits) == 8 else 1.0
     if match := _RGB.fullmatch(value):
-        red, green, blue = (min(255, int(part)) for part in match.groups()[:3])
+        red, green, blue = (min(255, round(float(part))) for part in match.groups()[:3])
         try:
             return red, green, blue, min(1.0, float(match[4])) if match[4] else 1.0
         except ValueError:

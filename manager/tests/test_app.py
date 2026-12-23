@@ -937,6 +937,23 @@ async def test_a_long_search_shows_what_it_has(make, places, monkeypatch):
         assert listed(app) == ["a0", "a1", "a2", "a3", "a.txt"]
 
 
+async def test_a_changed_profile_colour_shows_at_once(make, tmp_path):
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+
+        def drawn():
+            strip = app.screen._compositor.render_strips()[0]
+            return next(part.style.bgcolor.name for part in strip if part.style and part.style.bgcolor)
+
+        assert drawn() == app.ds["selection"]
+        # Only a colour that the sidebar takes itself changes.
+        css = tmp_path / "config/theme.css"
+        css.write_text("/* devstyle: appearance=dark */ --ds-selection: #123456;")
+        await press(app, pilot, "f24")
+        assert drawn() == app.ds["selection"] == "#123456"
+
+
 # ---------- The Mac app ----------
 
 
