@@ -159,7 +159,7 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
         on_accent = base + Style(bgcolor=colors["accent"], color=colors["fg-on-accent"])
         if item.kind == "heading":
             arrow = "▸" if item.title in self.collapsed else "▾"
-            band = base + Style(bgcolor=colors["selection"], color=colors["fg"])
+            band = base + Style(bgcolor=colors["heading-bg"], color=colors["fg"])
             style = (on_accent if at_cursor else band) + Style(bold=True)
             return Strip([Segment(fit(f"{arrow} {item.title}", width), style)])
         if item.kind == "note":

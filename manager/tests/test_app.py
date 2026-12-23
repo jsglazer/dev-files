@@ -946,12 +946,12 @@ async def test_a_changed_profile_colour_shows_at_once(make, tmp_path):
             strip = app.screen._compositor.render_strips()[0]
             return next(part.style.bgcolor.name for part in strip if part.style and part.style.bgcolor)
 
-        assert drawn() == app.ds["selection"]
+        assert drawn() == app.ds["heading-bg"]
         # Only a colour that the sidebar takes itself changes.
         css = tmp_path / "config/theme.css"
-        css.write_text("/* devstyle: appearance=dark */ --ds-selection: #123456;")
+        css.write_text("/* devstyle: appearance=dark */ --ds-heading-bg: #123456;")
         await press(app, pilot, "f24")
-        assert drawn() == app.ds["selection"] == "#123456"
+        assert drawn() == "#123456" != app.ds["selection"]
 
 
 # ---------- The Mac app ----------

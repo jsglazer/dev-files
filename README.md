@@ -93,7 +93,7 @@ In a Dropbox folder, `☁` marks a file that is online-only and `✓` one that i
 
 ## Style
 
-The colours and the monospaced font come from the shared [DevStyle](https://github.com/jsglazer/devstyle) profile. Choose another in View ▸ Style Profile. The folder path above each file list has its own colour, `path`, which you can change in [DevStyle for Mac](https://github.com/jsglazer/dev-style); a profile without it uses its `muted` colour.
+The colours and the monospaced font come from the shared [DevStyle](https://github.com/jsglazer/devstyle) profile. Choose another in View ▸ Style Profile. The folder path above each file list has its own colour, `path`, which you can change in [DevStyle for Mac](https://github.com/jsglazer/dev-style); a profile without it uses its `muted` colour. The background of the sidebar's section titles and of the column labels in the command list is `heading-bg`; a profile without it uses its `selection` colour.
 
 ## What it stores
 

@@ -280,6 +280,14 @@ def test_path_colour_falls_back_to_the_profiles_muted():
     assert theme.flatten("", default)["path"] == theme.flatten("", default)["muted"]
 
 
+def test_heading_colour_falls_back_to_the_profiles_selection():
+    default = (SOURCE / "default-dark.css").read_text()
+    old = "--ds-bg: #000000; --ds-selection: #529a29;"
+    assert theme.flatten(old, default)["heading-bg"] == "#529a29"
+    own = theme.flatten(old + "--ds-heading-bg: #333333;", default)
+    assert (own["heading-bg"], own["selection"]) == ("#333333", "#529a29")
+
+
 def test_colours_can_have_decimals():
     default = (SOURCE / "default-dark.css").read_text()
     css = "--ds-bg: #000000; --ds-selection: rgba(151.79, 17.93, 300.5, 1);"

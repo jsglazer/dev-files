@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     dependencies: [
         .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.99.6"),
-        .package(url: "https://github.com/jsglazer/devstyle", exact: "1.0.8"),
+        .package(url: "https://github.com/jsglazer/devstyle", exact: "1.0.9"),
     ],
     targets: [
         .target(name: "DevFilesCore"),

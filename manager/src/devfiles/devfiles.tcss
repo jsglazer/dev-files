@@ -45,7 +45,7 @@ ModalScreen { align: center middle; background: $ds-bg 60%; }
 .commands Input, .commands Input:focus { width: 1fr; height: 1; margin-top: 0; padding: 0 1; border: none; }
 .commands #written-search { width: 19; margin-right: 1; }
 .command-search { height: 1; margin-top: 1; }
-.command-headings { height: 1; margin-top: 1; background: $ds-selection; color: $ds-fg; text-style: bold; }
+.command-headings { height: 1; margin-top: 1; background: $ds-heading-bg; color: $ds-fg; text-style: bold; }
 .command-search #function-space, .command-headings #function { width: 10; }
 .command-headings #written { width: 20; }
 .command-headings #label { width: 1fr; }
