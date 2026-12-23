@@ -6,7 +6,7 @@ DevFiles is a [Textual](https://textual.textualize.io) app inside a small native
 
 ## Keys
 
-Type the start of a name to jump to it. Commands work on the selected items, or on the one at the cursor. They are also in the menus, and `⌘P` or `F1` lists them all.
+Type the start of a name to jump to it. Commands work on the selected items, or on the one at the cursor. They are also in the menus, and `⌘P` or `F1` lists them all. In that list you can search by name or keys (`⇧⌘C` or `shift cmd c`) and click a column label to sort. A click shows what a command does; `return` or a double click runs it.
 
 | Key | Does |
 |---|---|
@@ -15,7 +15,7 @@ Type the start of a name to jump to it. Commands work on the selected items, or 
 | `home` `end` | Top and bottom of the list (`fn` with `←` and `→`) |
 | `tab` `⇧tab` | Go round the sidebar and each pane |
 | `⌘return` `⌃↓` `⌘↓` `⌘O` | Open the file, or the folder in a new tab |
-| `⌃↑` `⌘↑` | Go up a folder, in the same tab |
+| `⌃↑` `⌘↑` | Go up a folder. From a search result, go to the folder that it is in |
 | `⇧⌘G` | Go to a folder in a new tab, with the Mac's own dialog |
 | `⌘←` `⌘→` | Move to the folder in the other pane. With one pane, DevFiles asks where |
 | `⌥⌘←` `⌥⌘→` | Copy to the folder in the other pane |
@@ -24,16 +24,21 @@ Type the start of a name to jump to it. Commands work on the selected items, or 
 | `⌘U` `⌘Z` | Undo the last copy, move, rename, new item or Trash |
 | `⌘R` | Refresh |
 | `return` `⇧⌘R` | Rename |
-| `⌘N` `⇧⌘N` | New folder, new file |
+| `⌘N` `⌥⌘N` | New folder, new file |
+| `⇧⌘C` | Copy the path as `~/big folder/a.txt` |
+| `⇧⌘H` | Copy the path as `$HOME/big folder/a.txt` |
+| `⇧⌘S` | Copy the path for a shell, as `~/big\ folder/a.txt` |
+| `⇧⌘N` | Copy the name |
 | `space` `⌘Y` | Quick Look |
-| `⌥⌘F` | Filter the folder as you type; `esc` clears it |
+| `⌘F` | Find by name in the open folder and its subfolders |
+| `⌥⌘F` | Find by name on This Mac |
+| `⇧⌘F` | Filter the folder as you type; `esc` clears it |
 | `⇧⌘A` `⌘A` | Select or deselect one item, select all |
 | `⌘T` `⌘W` | New tab, close tab |
 | `[` `]` | Previous and next tab, with or without `⌘` |
-| `⌘F` | Add the selected folder to the favorites, or the open one if no folder is selected |
-| `⇧⌘F` | Add the selected file to the favorites |
+| `⌃F` | Add the selected folders and files to the favorites. In an empty folder, add that folder |
 | `⌘S` | Save the open tabs of both panes in the current View. If there is none, DevFiles asks for a name |
-| `⇧⌘S` `⇧⌘V` | Save the open tabs as a new View, choose a View |
+| `⌥⌘S` `⇧⌘V` | Save the open tabs as a new View, choose a View |
 | `⌘B` | Show or hide the sidebar |
 | `⇧⌘D` | Dropbox: download online-only files now |
 | `⌘.` | Show or hide hidden files |
@@ -41,6 +46,16 @@ Type the start of a name to jump to it. Commands work on the selected items, or 
 One or two panes, side by side or stacked, Show in Finder, Columns and Settings are in the menus only. In a terminal, choose them from the `F1` list. Many terminals keep the `⌘` shortcuts for themselves, and that list has those commands too.
 
 macOS uses `⌃↑` and `⌃↓` for Mission Control and App Exposé unless you turn those off in System Settings ▸ Keyboard ▸ Keyboard Shortcuts. The `⌘` keys always work in the Mac app.
+
+## Search
+
+`⌘F` reads the open folder and its subfolders. `⌥⌘F` asks Spotlight about the whole Mac, and widens a search that is already open. Results appear as you type, and commands work on them as on any other files. The line above the list shows where the item at the cursor is, and `esc` goes back to the folder.
+
+A search shows the first 2,000 matches, and leaves out hidden items unless hidden files are shown. `⌘F` doesn't look inside folders that are only in the cloud, and says how many it left out.
+
+## Tabs
+
+A folder opens only once in each pane: opening it again shows the tab that has it, and `⌘T` does nothing in a folder that is already open. Both panes can show the same folder. To allow duplicates, turn off "Prevent duplicate folders in a pane" in Settings.
 
 ## Sidebar
 
