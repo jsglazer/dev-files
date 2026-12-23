@@ -4,6 +4,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+HISTORY_LIMIT = 100
+
 
 @dataclass(frozen=True)
 class Place:
@@ -68,6 +70,15 @@ class PaneTabs:
     def showing(self, index: int) -> "PaneTabs":
         return replace(self, active=index % len(self.places))
 
+    def moving(self, step: int) -> "PaneTabs":
+        """Swap the active tab with the one beside it. At the end of the row it stays."""
+        index = self.active + step
+        if not 0 <= index < len(self.places):
+            return self
+        places = list(self.places)
+        places[self.active], places[index] = places[index], places[self.active]
+        return PaneTabs(tuple(places), index)
+
     def to_json(self) -> dict:
         return {"tabs": [place.to_json() for place in self.places], "active": self.active}
 
@@ -80,6 +91,24 @@ class PaneTabs:
             return None
         active = value.get("active")
         return PaneTabs(places, active if type(active) is int and 0 <= active < len(places) else 0)
+
+
+@dataclass(frozen=True)
+class History:
+    """The places that a pane showed before the one it shows now, and those that going back left. The last is next."""
+
+    earlier: tuple[Place, ...] = ()
+    later: tuple[Place, ...] = ()
+
+    def leaving(self, place: Place) -> "History":
+        return History((*self.earlier, place)[-HISTORY_LIMIT:])
+
+    def going_back(self, place: Place) -> "History":
+        """Go to the last earlier place from the one showing."""
+        return History(self.earlier[:-1], (*self.later, place))
+
+    def going_forward(self, place: Place) -> "History":
+        return History((*self.earlier, place), self.later[:-1])
 
 
 @dataclass(frozen=True)

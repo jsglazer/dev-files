@@ -187,8 +187,9 @@ class CommandsDialog(ModalScreen[str | None]):
         Binding("up", "move(-1)", show=False),
         Binding("down", "move(1)", show=False),
     ]
+    FUNCTION_WIDTH = 10
     KEYS_WIDTH = 20
-    HEADINGS = {"written": "Keys", "label": "Command"}
+    HEADINGS = {"function": "Function", "written": "Keys", "label": "Command"}
 
     def __init__(self, commands: Sequence[Command]) -> None:
         super().__init__()
@@ -201,6 +202,7 @@ class CommandsDialog(ModalScreen[str | None]):
         with Vertical(classes="dialog commands"):
             yield Static("Commands", classes="dialog-title")
             with Horizontal(classes="command-search"):
+                yield Static(id="function-space")
                 yield Input(placeholder="Search keys", id="written-search", compact=True)
                 yield Input(placeholder="Search commands", id="label-search", compact=True)
             with Horizontal(classes="command-headings"):
@@ -225,12 +227,12 @@ class CommandsDialog(ModalScreen[str | None]):
             arrow = (" ▼" if self._reverse else " ▲") if name == self._sort else ""
             self.query_one(f"#{name}", Static).update(title + arrow)
         listed.clear_options()
-        listed.add_options(
-            Option(Content(f"{command.written:<{self.KEYS_WIDTH}}{command.label}"), id=command.action)
-            for command in found
-        )
+        listed.add_options(Option(Content(self._row(command)), id=command.action) for command in found)
         listed.highlighted = 0 if found else None
         self._describe()
+
+    def _row(self, command: Command) -> str:
+        return f"{command.function:<{self.FUNCTION_WIDTH}}{command.written:<{self.KEYS_WIDTH}}{command.label}"
 
     def _describe(self) -> None:
         option = self.query_one(CommandList).highlighted_option

@@ -13,7 +13,7 @@ enum MainMenu {
         add("DevFiles", to: main, [
             item("About DevFiles", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
-            key("Settings…", .settings),
+            key("Settings…", .settings, ","),
             .separator(),
             item("Hide DevFiles", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -25,6 +25,8 @@ enum MainMenu {
         add("Edit", to: main, editItems)
         add("View", to: main, viewItems(profileMenu))
         add("Go", to: main, [
+            key("Back", .back, "[", [.command, .option]),
+            key("Forward", .forward, "]", [.command, .option]),
             key("Enclosing Folder", .goUp, up),
             key("Open Selected", .open, down),
             alsoKey(.open, "\r"),
@@ -32,6 +34,9 @@ enum MainMenu {
             .separator(),
             key("Previous Tab", .previousTab, "["),
             key("Next Tab", .nextTab, "]"),
+            // With shift the Mac looks for the character that the key types.
+            key("Move Tab Left", .moveTabLeft, "{", [.command, .shift]),
+            key("Move Tab Right", .moveTabRight, "}", [.command, .shift]),
             .separator(),
             key("Views…", .showViews, "v", [.command, .shift]),
             key("Save View", .updateView, "s"),

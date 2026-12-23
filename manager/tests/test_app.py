@@ -6,10 +6,11 @@ import re
 from pathlib import Path
 
 import pytest
+from rich.color import Color
 from textual import events
 from textual._xterm_parser import XTermParser
 
-from devfiles import __version__, host, macos
+from devfiles import __version__, host, macos, pane
 from devfiles.app import COMMANDS, DevFilesApp
 from devfiles.core.entries import Tag
 from devfiles.dialogs import (
@@ -20,6 +21,8 @@ from devfiles.dialogs import (
     PromptDialog,
     SwitchesDialog,
 )
+from devfiles.menubar import MenuBar
+from devfiles.pane import TabStrip
 from devfiles.sidebar import Sidebar
 from devfiles.store import Settings, Store
 
@@ -300,7 +303,7 @@ async def test_columns_everywhere_or_per_folder(make):
         assert isinstance(app.screen, SwitchesDialog)
         await press(app, pilot, "space", "escape")
         assert all("size" not in pane.files.columns.columns for pane in app.panes)
-        await press(app, pilot, "f29", "down", "down", "enter", "escape")
+        await press(app, pilot, "super+comma", "down", "down", "enter", "escape")
         assert not app.settings.same_columns
         await press(app, pilot, "f28", "space", "escape")
         assert "size" in app.panes[0].files.columns.columns
@@ -706,11 +709,11 @@ async def test_folders_open_once_in_a_pane(make, places):
         app._active = 1
         app._open_folder(left)
         assert tabs(1) == [right, left]
-        await press(app, pilot, "f29", "down", "enter", "escape")
+        await press(app, pilot, "super+comma", "down", "enter", "escape")
         assert not app.settings.unique_folders
         await press(app, pilot, "super+t")
         assert tabs(app._active).count(app.pane.place.folder) == 2
-        await press(app, pilot, "f29", "down", "enter", "escape")
+        await press(app, pilot, "super+comma", "down", "enter", "escape")
         assert all(len(set(tabs(index))) == len(tabs(index)) for index in (0, 1))
     assert make().settings.unique_folders
 
@@ -800,7 +803,9 @@ async def test_the_list_of_commands(make):
         dialog, commands = app.screen, app.screen.query_one(CommandList)
 
         def labels():
-            return [str(option.prompt)[dialog.KEYS_WIDTH :] for option in commands.options]
+            return [
+                str(option.prompt)[dialog.FUNCTION_WIDTH + dialog.KEYS_WIDTH :] for option in commands.options
+            ]
 
         def description():
             return str(dialog.query_one(".command-description").render())
@@ -812,6 +817,11 @@ async def test_the_list_of_commands(make):
         assert labels() == sorted(labels(), key=str.casefold, reverse=True)
         await pilot.click("#written")
         assert str(dialog.query_one("#written").render()) == "Keys ▲"
+        await pilot.click("#function")
+        functions = [str(option.prompt).split()[0] for option in commands.options]
+        assert functions == sorted(functions, key=str.casefold)
+        assert {"Edit", "View", "Favs", "Paths"} < set(functions)
+        await pilot.click("#written")
         # One click only highlights.
         await pilot.click(CommandList, offset=(30, 3))
         assert app.screen is dialog and commands.highlighted == 3
@@ -832,6 +842,99 @@ async def test_the_list_of_commands(make):
         await pilot.click(CommandList, offset=(30, spot), times=2)
         await settle(app, pilot)
         assert app.pane._field.display
+
+
+async def test_back_forward_and_moving_tabs(make, places):
+    left, right = places
+    app = make()
+
+    def shown():
+        return [place.folder.name for place in app.pane.tabs.places], app.pane.place.folder
+
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        bar = app.query_one(MenuBar)
+        assert not bar.usable
+        await press(app, pilot, "super+o")
+        assert shown() == (["left", "sub"], left / "sub")
+        assert bar.usable == {"back", "move_tab(-1)"}
+        await press(app, pilot, "alt+super+left_square_bracket")
+        assert shown() == (["left", "sub"], left) and app.pane.files.current.name == "sub"
+        assert bar.usable == {"forward", "move_tab(1)"}
+        await press(app, pilot, "alt+super+left_square_bracket", "alt+super+right_square_bracket")
+        assert shown() == (["left", "sub"], left / "sub")
+        # The folder of a closed tab opens in the current one.
+        await press(app, pilot, "super+w", "alt+super+left_square_bracket")
+        assert shown() == (["sub"], left / "sub")
+        await press(app, pilot, "super+up", "super+o")
+        assert shown() == (["left", "sub"], left / "sub")
+        await press(app, pilot, "shift+super+left_square_bracket")
+        assert shown() == (["sub", "left"], left / "sub")
+        await press(app, pilot, "shift+super+left_square_bracket", "shift+super+right_square_bracket")
+        assert shown() == (["left", "sub"], left / "sub")
+        # Moving a tab leaves a search open, and the buttons do the same as the keys.
+        await press(app, pilot, "super+f", "i")
+        await pilot.click(MenuBar, offset=(24, 0))
+        await settle(app, pilot)
+        assert app.pane.tabs.active == 0 and app.pane.searching and listed(app) == ["inner.txt"]
+        await pilot.click(MenuBar, offset=(2, 0))
+        await settle(app, pilot)
+        assert app.pane.place.folder == left and not app.pane.searching
+        # Each pane has its own history, which stays with it when the other one is hidden.
+        await press(app, pilot, "tab")
+        assert app.pane.place.folder == right and not bar.usable
+        app.pane.history = app.pane.history.leaving(app.panes[0].place)
+        app.action_dual()
+        await settle(app, pilot)
+        assert app.pane.place.folder == right and bar.usable == {"back"}
+
+
+async def test_tabs_wrap_and_the_active_one_has_a_background(make, places):
+    left, _ = places
+    folders = [left / f"a rather long name {number}" for number in range(9)]
+    for folder in folders:
+        folder.mkdir()
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        for folder in folders:
+            app._open_folder(folder)
+        await settle(app, pilot)
+        strip = app.pane.strip
+        assert strip.size.height > 1 and app.panes[1].strip.size.height == 1
+        last_row = strip.size.height - 1
+        assert strip.index_at(strip.content_region.x, strip.content_region.y + last_row) > 0
+        await pilot.click(TabStrip, offset=(1, 1))
+        await settle(app, pilot)
+        assert 0 < app.pane.tabs.active < 9
+
+        def has_background(pane):
+            accent = Color.parse(app.ds["accent"])
+            segments = [part for y in range(pane.strip.size.height) for part in pane.strip.render_line(y)]
+            return any(part.style and part.style.bgcolor == accent for part in segments)
+
+        assert has_background(app.panes[0]) and not has_background(app.panes[1])
+        await press(app, pilot, "tab")
+        assert not has_background(app.panes[0]) and has_background(app.panes[1])
+
+
+async def test_a_long_search_shows_what_it_has(make, places, monkeypatch):
+    left, _ = places
+    for number in range(4):
+        (left / f"sub/{number}/x").mkdir(parents=True)
+        (left / f"sub/{number}/x/a{number}").write_text("")
+    monkeypatch.setattr(pane, "FIRST_RESULTS", 0)
+    counts = []
+    show = pane.Pane._show_so_far
+    monkeypatch.setattr(
+        pane.Pane, "_show_so_far", lambda self, found: (counts.append(len(found.entries)), show(self, found))
+    )
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "super+f", "a")
+        assert counts and counts[0] == 1 and app.pane.files.cursor == 0
+        assert listed(app) == ["a0", "a1", "a2", "a3", "a.txt"]
 
 
 # ---------- The Mac app ----------

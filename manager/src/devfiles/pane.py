@@ -12,6 +12,7 @@ from rich.style import Style
 from textual import events, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
+from textual.geometry import Size
 from textual.message import Message
 from textual.strip import Strip
 from textual.widget import Widget
@@ -19,13 +20,17 @@ from textual.widgets import Input, Static
 
 from . import scan
 from .core.entries import Entry, Layout, display, outline, short
-from .core.views import PaneTabs, Place
+from .core.views import History, PaneTabs, Place
 from .filelist import FileList, Header, fit
 from .operations import describe
 
 TAB_WIDTH = 24
 # Seconds without typing before a search starts.
 TYPING_DELAY = 0.25
+# The same for a search in a folder, which keeps what it has read.
+SHORT_DELAY = 0.08
+# Seconds until a search in a folder shows what it has found so far.
+FIRST_RESULTS = 0.3
 
 
 class TabStrip(Widget):
@@ -44,47 +49,52 @@ class TabStrip(Widget):
 
     def show(self, tabs: PaneTabs) -> None:
         self.tabs = tabs
-        self.refresh()
+        self.refresh(layout=True)
 
-    def _labels(self) -> list[tuple[int, str]]:
-        """The tabs that fit, always including the one showing."""
-        if self.tabs is None:
-            return []
-        texts = []
-        for place in self.tabs.places:
+    def _rows(self, width: int) -> list[list[tuple[int, str]]]:
+        """The tabs in as many rows as they need."""
+        rows: list[list[tuple[int, str]]] = [[]]
+        room = width
+        for index, place in enumerate(self.tabs.places if self.tabs else ()):
             title = display(place.title)
-            width = min(TAB_WIDTH, cell_len(title) + 3)
-            texts.append(f" {fit(title, width - 1)}")
-        first = 0
-        active = self.tabs.active
-        while first < active and sum(map(cell_len, texts[first : active + 1])) > self.size.width:
-            first += 1
-        return list(enumerate(texts))[first:]
+            size = max(2, min(TAB_WIDTH, cell_len(title) + 3, width))
+            if size > room and rows[-1]:
+                rows.append([])
+                room = width
+            rows[-1].append((index, f" {fit(title, size - 1)}"))
+            room -= size
+        return rows
+
+    def get_content_height(self, container: Size, viewport: Size, width: int) -> int:
+        return len(self._rows(width))
 
     def render_line(self, y: int) -> Strip:
         colors = self.app.ds
         segments = []
-        for index, text in self._labels():
+        rows = self._rows(self.size.width)
+        for index, text in rows[y] if y < len(rows) else ():
             style = self.rich_style + Style(color=colors["muted"])
             if index == self.drop_index:
                 style += Style(bgcolor=colors["selection-match"], color=colors["fg"])
             elif self.tabs and index == self.tabs.active:
-                style = self.rich_style + Style(bgcolor=colors["bg"], color=colors["fg"])
+                style = self.rich_style + Style(color=colors["fg"], bold=True)
                 if self.is_active:
-                    style += Style(color=colors["accent"], bold=True)
+                    style += Style(bgcolor=colors["accent"], color=colors["fg-on-accent"])
             segments.append(Segment(text, style))
         return Strip(segments).adjust_cell_length(self.size.width, self.rich_style)
 
-    def index_at(self, screen_x: int) -> int | None:
+    def index_at(self, screen_x: int, screen_y: int) -> int | None:
         left = self.content_region.x
-        for index, text in self._labels():
+        rows = self._rows(self.size.width)
+        row = screen_y - self.content_region.y
+        for index, text in rows[row] if 0 <= row < len(rows) else ():
             left += cell_len(text)
             if screen_x < left:
                 return index
         return None
 
     def on_click(self, event: events.Click) -> None:
-        index = self.index_at(event.screen_x)
+        index = self.index_at(event.screen_x, event.screen_y)
         if index is not None:
             self.post_message(self.Chosen(self, index))
 
@@ -120,6 +130,11 @@ class Pane(Vertical):
         # Where the cursor was in the folders of this session.
         self._remembered: dict[Place, Path] = {}
         self._shown: Place | None = None
+        self.history = History()
+        # What a search in a folder has read.
+        self._tree: scan.Tree | None = None
+        # Whether the list has only the first results of a search.
+        self._is_partial = False
 
     def compose(self) -> ComposeResult:
         yield TabStrip()
@@ -174,7 +189,12 @@ class Pane(Vertical):
 
     # ---------- Going somewhere ----------
 
-    def show_tabs(self, tabs: PaneTabs, select: Path | None = None) -> None:
+    def show_tabs(self, tabs: PaneTabs, select: Path | None = None, history: History | None = None) -> None:
+        """Show the active one of some tabs. Going back or forward gives the history that this leads to."""
+        if history:
+            self.history = history
+        elif self._shown and self._shown != tabs.place:
+            self.history = self.history.leaving(self._shown)
         if self._shown and self.files.current and not self.searching:
             self._remembered[self._shown] = self.files.current.path
         self.tabs = tabs
@@ -186,6 +206,11 @@ class Pane(Vertical):
         self.strip.show(tabs)
         self._show_path()
         self.reload(select)
+
+    def move_tab(self, tabs: PaneTabs) -> None:
+        """Show the tabs in another order. The list stays as it is."""
+        self.tabs = tabs
+        self.strip.show(tabs)
 
     def _show_path(self) -> None:
         """The open folder, or the one that the search result at the cursor is in."""
@@ -200,10 +225,16 @@ class Pane(Vertical):
         self._show_path()
 
     @work(exclusive=True, group="load")
-    async def reload(self, select: Path | None = None, delay: float = 0) -> None:
-        """Read the folder or search again without holding up the screen. A newer request replaces this one."""
+    async def reload(self, select: Path | None = None, delay: float = 0, fresh: bool = True) -> None:
+        """Read the folder or search again without holding up the screen. A newer request replaces this one.
+
+        A search that isn't fresh uses what the last one read.
+        """
         self._stop.set()
         self._stop = stop = threading.Event()
+        self._is_partial = False
+        if fresh:
+            self._tree = None
         if delay:
             await asyncio.sleep(delay)
         place = self.place
@@ -212,11 +243,7 @@ class Pane(Vertical):
         try:
             if self.shows_results:
                 self._summarize("Searching…")
-                root = place.folder if self.searching == "folder" else None
-                hidden = self._layout(self.key)[1]
-                result = await asyncio.to_thread(
-                    scan.search, self.wanted, root, hidden, stop.is_set, self._cloud
-                )
+                result = await self._search(place, stop)
                 found, summary = result.entries, _summary(result)
             elif place.folder:
                 # Taken first, so that a change during the scan is noticed later.
@@ -239,6 +266,31 @@ class Pane(Vertical):
             self.post_message(self.NotExpanded(folder, text))
         self._show(listed, layout, problem, select)
         self.post_message(self.Loaded(self))
+
+    async def _search(self, place: Place, stop: threading.Event) -> scan.Found:
+        """Find what was asked for. A search in a folder that takes long shows what it has meanwhile."""
+        hidden = self._layout(self.key)[1]
+        if self.searching != "folder" or place.folder is None:
+            return await asyncio.to_thread(scan.search_mac, self.wanted, hidden, stop.is_set, self._cloud)
+        if self._tree is None or self._tree.is_stale:
+            self._tree = scan.Tree(place.folder, hidden)
+        tree, wanted, seconds = self._tree, self.wanted, FIRST_RESULTS
+        while True:
+            result = await asyncio.to_thread(
+                tree.search, wanted, stop.is_set, self._cloud, scan.SEARCH_LIMIT, seconds
+            )
+            if result.finished:
+                return result
+            self._show_so_far(result)
+            seconds *= 2
+
+    def _show_so_far(self, result: scan.Found) -> None:
+        self._summarize(f"{len(result.entries)} found, searching…")
+        layout, hidden = self._layout(self.key)
+        self.everything, self.inside, self._signatures = result.entries, {}, {}
+        rows = outline(result.entries, {}, layout, self.pattern, hidden)
+        self._show(rows, layout, "Searching…", None)
+        self._is_partial = True
 
     def _read_expanded(
         self, found: list[Entry], signatures: dict[Path, int | None]
@@ -274,7 +326,7 @@ class Pane(Vertical):
         entry = self.files.current
         if entry and entry.is_folder and not entry.is_expanded:
             self.expanded.add(entry.path)
-            self.reload()
+            self.reload(fresh=False)
 
     def collapse(self) -> None:
         """Hide the contents of the folder at the cursor, or go to the folder that the item is in."""
@@ -287,7 +339,7 @@ class Pane(Vertical):
             self._signatures.pop(entry.path, None)
             self.rearrange()
             # A read that is under way may still include it.
-            self.reload()
+            self.reload(fresh=False)
         elif entry.depth:
             above = range(self.files.cursor - 1, -1, -1)
             self.files.move(next(row for row in above if self.files.entries[row].depth < entry.depth))
@@ -301,7 +353,11 @@ class Pane(Vertical):
     def _show(self, entries: list[Entry], layout: Layout, problem: str, select: Path | None) -> None:
         empty = "Nothing matches" if self.pattern or self.shows_results else "Nothing here"
         self.query_one(Header).show(layout)
+        # Later results can come in above the first ones. The cursor stays at the top if it is there.
+        at_top = self._is_partial and self.files.cursor == 0 and not self.files.marked
         self.files.show(entries, layout, problem or empty, select)
+        if at_top:
+            self.files.move(0)
 
     # ---------- Filter and search ----------
 
@@ -337,6 +393,7 @@ class Pane(Vertical):
             self.files.focus()
         self._field.display = False
         self.pattern = self.wanted = self.searching = ""
+        self._tree = None
         self._summarize("")
         with field.prevent(Input.Changed):
             field.value = ""
@@ -364,7 +421,7 @@ class Pane(Vertical):
         if self.searching:
             self.wanted = event.value.strip()
             self.files.cursor = 0
-            self.reload(delay=TYPING_DELAY)
+            self.reload(delay=SHORT_DELAY if self.searching == "folder" else TYPING_DELAY, fresh=False)
         else:
             self.pattern = event.value
             self.rearrange()

@@ -51,7 +51,8 @@ public enum Report: Equatable, Sendable {
 /// Keys that the menus and the mouse send to the file manager. `protocol/keys.json` lists the same ones, and the
 /// tests on both sides check against it.
 public enum ManagerKey: String, CaseIterable, Sendable {
-    case goUp, open, goToFolder, quit, newTab, closeTab, previousTab, nextTab, newFolder, newFile, rename, move, copy
+    case goUp, back, forward, open, goToFolder, quit
+    case newTab, closeTab, previousTab, nextTab, moveTabLeft, moveTabRight, newFolder, newFile, rename, move, copy
     case trash, delete, undo, refresh, selectAll, toggleMark, filter, find, findEverywhere
     case copyPath, copyHomePath, copyShellPath, copyName, quickLook, download, updateView, saveView
     case showViews, addFavorite, sidebar, hiddenFiles, commands, dualPane, splitDirection, reveal, columns
@@ -74,6 +75,10 @@ public enum ManagerKey: String, CaseIterable, Sendable {
         .closeTab: letter("w"),
         .previousTab: letter("["),
         .nextTab: letter("]"),
+        .moveTabLeft: letter("[", 10),
+        .moveTabRight: letter("]", 10),
+        .back: letter("[", 11),
+        .forward: letter("]", 11),
         .newFolder: letter("n"),
         .undo: letter("u"),
         .refresh: letter("r"),
@@ -105,7 +110,7 @@ public enum ManagerKey: String, CaseIterable, Sendable {
         .splitDirection: "57389;1u",
         .reveal: "57390;1u",
         .columns: "57391;1u",
-        .settings: "57392;1u",
+        .settings: letter(","),
         .trash: "57393;1u",
         .confirmDelete: "57394;1u",
     ]

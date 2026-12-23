@@ -25,7 +25,7 @@ from devfiles.core.entries import (
     size_text,
 )
 from devfiles.core.plan import Answer, PlanError, Step, check_name, plan, spare_name
-from devfiles.core.views import Arrangement, Library, NameTaken, PaneTabs, Place
+from devfiles.core.views import Arrangement, History, Library, NameTaken, PaneTabs, Place
 from devfiles.filelist import shown_columns
 
 SOURCE = Path(devfiles.__file__).parent
@@ -285,7 +285,7 @@ def test_every_colour_used_is_a_token():
 
     known = theme.flatten("", (SOURCE / "default-light.css").read_text())
     used = set(re.findall(r"\$ds-([a-z0-9-]+)", (SOURCE / "devfiles.tcss").read_text()))
-    for name in ("filelist", "pane", "sidebar", "app"):
+    for name in ("filelist", "menubar", "pane", "sidebar", "app"):
         used |= set(re.findall(r'(?:colors|ds)\["([a-z0-9-]+)"\]', (SOURCE / f"{name}.py").read_text()))
     assert used | set(tags.COLOR_TOKENS.values()) <= known.keys()
 
@@ -362,8 +362,53 @@ def test_the_name_query_is_escaped():
 def test_search_limit_and_cancelling(tmp_path):
     for number in range(5):
         (tmp_path / f"n{number}").write_text("")
-    assert len(scan.search("n", tmp_path, False, lambda: False, limit=3).entries) == 3
-    assert scan.search("n", tmp_path, False, lambda: False, limit=3).limited
-    assert not scan.search("n", tmp_path, False, lambda: True).entries
-    with pytest.raises(OSError):
-        scan.search("n", tmp_path / "gone", False, lambda: False)
+    tree = scan.Tree(tmp_path, False)
+    assert not tree.search("n", lambda: True).entries
+    found = tree.search("n", lambda: False, limit=3)
+    assert len(found.entries) == 3 and found.limited
+    gone = scan.Tree(tmp_path / "gone", False)
+    for _ in range(2):
+        with pytest.raises(OSError):
+            gone.search("n", lambda: False)
+
+
+def test_a_search_goes_on_from_what_was_read(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    for number in range(3):
+        (root / f"One{number}/deep.x").mkdir(parents=True)
+        (root / f"One{number}/deep.x/\u00c9t\u00e9 {number}").write_text("")
+    (root / ".one").mkdir()
+    read = []
+    names = scan._names
+    monkeypatch.setattr(scan, "_names", lambda where, hidden: read.append(where) or names(where, hidden))
+    tree = scan.Tree(root, False)
+    # Out of time after the first folder.
+    first = tree.search("one", lambda: False, seconds=0)
+    assert not first.finished
+    while not tree.search("one", lambda: False, seconds=0).finished:
+        pass
+    # Case and the way accents are stored don't matter.
+    assert len(tree.search("E\u0301T\u00c9", lambda: False).entries) == 3
+    assert {entry.name for entry in tree.search("one", lambda: False).entries} == {"One0", "One1", "One2"}
+    assert len(read) == len(set(read)) == 7
+    assert len(scan.Tree(root, True).search("one", lambda: False).entries) == 4
+    assert not tree.is_stale
+    monkeypatch.setattr(scan, "TREE_LIFETIME", -1)
+    assert tree.is_stale
+
+
+def test_moving_tabs():
+    tabs = PaneTabs((A, B, C), 1)
+    assert tabs.moving(-1) == PaneTabs((B, A, C), 0) and tabs.moving(1) == PaneTabs((A, C, B), 2)
+    assert tabs.moving(-1).moving(-1) == tabs.moving(-1)
+
+
+def test_history():
+    history = History().leaving(A).leaving(B)
+    back = history.going_back(C)
+    assert back == History((A,), (C,)) and back.going_forward(B) == history
+    # Going elsewhere forgets what was ahead.
+    assert back.leaving(B) == History((A, B))
+    for _ in range(150):
+        history = history.leaving(A)
+    assert len(history.earlier) == 100

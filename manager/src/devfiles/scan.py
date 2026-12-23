@@ -2,16 +2,23 @@
 
 import os
 import stat
+import threading
 from collections import deque
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic
 
 from . import macos
 from .core import tags
 from .core.entries import Entry, Tag, folded
 
 SEARCH_LIMIT = 2000
+READERS = 4
+READ_AT_ONCE = 256
+# Seconds that the names read for a search are used for the next one.
+TREE_LIFETIME = 30
 _kinds: dict[str, str] = {}
 
 
@@ -36,47 +43,126 @@ class Found:
     limited: bool = False
     # Folders that are only in the cloud. Looking inside would make macOS fetch them.
     skipped: int = 0
+    # Whether it looked everywhere, or as far as the limit.
+    finished: bool = True
 
 
-def search(
+def search_mac(
     text: str,
-    root: Path | None,
     hidden: bool,
     cancelled: Callable[[], bool],
     cloud: Path | None = None,
     limit: int = SEARCH_LIMIT,
 ) -> Found:
-    """Items with some text in their name: in a folder and its subfolders, or on the whole Mac without one."""
-    if root is None:
-        paths = macos.spotlight_first(tags.name_query(text), limit, cancelled)
-        shown = [path for path in paths if hidden or not any(part.startswith(".") for part in path.parts)]
-        return Found(_items(shown, cloud), limited=len(paths) == limit)
-    wanted = folded(text)
-    paths, skipped = [], 0
-    # Level by level, so that the nearest items come first. The first folder must be readable, others may not be.
-    pending = deque([root])
-    while pending and not cancelled():
-        where = pending.popleft()
-        try:
-            with os.scandir(where) as items:
-                for item in items:
-                    if not hidden and item.name.startswith("."):
-                        continue
-                    path = Path(item.path)
-                    if wanted in folded(item.name):
-                        paths.append(path)
-                        if len(paths) == limit:
-                            return Found(_items(paths, cloud), limited=True, skipped=skipped)
-                    if not item.is_dir(follow_symlinks=False) or (path.suffix and macos.is_package(path)):
-                        continue
-                    if macos.is_dataless(item.stat(follow_symlinks=False)):
-                        skipped += 1
-                    else:
-                        pending.append(path)
-        except OSError:
-            if where == root:
+    """Items on the whole Mac with some text in their name."""
+    paths = macos.spotlight_first(tags.name_query(text), limit, cancelled)
+    shown = [path for path in paths if hidden or not any(part.startswith(".") for part in path.parts)]
+    return Found(_items(shown, cloud), limited=len(paths) == limit)
+
+
+class Tree:
+    """The names in a folder and its subfolders, to search in.
+
+    Folders are read only as far as a search needs. What was read is kept, so the next search goes on from there.
+    """
+
+    def __init__(self, root: Path, hidden: bool) -> None:
+        self.root, self.hidden = root, hidden
+        self._skipped = 0
+        # Each folder with the names in it, and the same names folded as one text, which is quick to look through.
+        self._read: list[tuple[str, list[str], str]] = []
+        # Level by level, so that the nearest items come first.
+        self._pending = deque([str(root)])
+        self._finished_at: float | None = None
+        # A search that was replaced may still be stopping.
+        self._lock = threading.Lock()
+
+    @property
+    def is_stale(self) -> bool:
+        """Whether it was read so long ago that a new search should read it again."""
+        return self._finished_at is not None and monotonic() - self._finished_at > TREE_LIFETIME
+
+    def search(
+        self,
+        text: str,
+        cancelled: Callable[[], bool],
+        cloud: Path | None = None,
+        limit: int = SEARCH_LIMIT,
+        seconds: float = float("inf"),
+    ) -> Found:
+        """Items with some text in their name. After some seconds this returns what it has, to be called again."""
+        end = monotonic() + seconds
+        wanted = folded(text)
+        paths: list[Path] = []
+        with self._lock:
+            looked, has_read = 0, False
+            while not cancelled():
+                for where, names, plain in self._read[looked:]:
+                    if wanted in plain:
+                        paths += [
+                            Path(where, name)
+                            for name, other in zip(names, plain.split("\0"), strict=True)
+                            if wanted in other
+                        ]
+                        if len(paths) >= limit:
+                            return Found(_items(paths[:limit], cloud), limited=True, skipped=self._skipped)
+                looked = len(self._read)
+                # It always reads something, so that calling it again gets further.
+                if not self._pending or (has_read and monotonic() > end):
+                    break
+                self._read_more()
+                has_read = True
+            return Found(_items(paths, cloud), skipped=self._skipped, finished=not self._pending)
+
+    def _read_more(self) -> None:
+        """Read the next folders. The first one must be readable, others may not be."""
+        group = [self._pending.popleft() for _ in range(min(READ_AT_ONCE, len(self._pending)))]
+        if not self._read:
+            try:
+                results = [_names(group[0], self.hidden)]
+            except OSError:
+                self._pending.append(group[0])
                 raise
-    return Found(_items(paths, cloud), skipped=skipped)
+        else:
+            # More threads than this are slower, because they wait for each other.
+            with ThreadPoolExecutor(READERS) as readers:
+                results = list(readers.map(self._names_if_readable, group, chunksize=READ_AT_ONCE // 16))
+        for where, (names, folders) in zip(group, results, strict=True):
+            self._read.append((where, names, folded("\0".join(names))))
+            for name, dataless in folders:
+                path = os.path.join(where, name)
+                if "." in name and macos.is_package(Path(path)):
+                    continue
+                if dataless:
+                    self._skipped += 1
+                else:
+                    self._pending.append(path)
+        if not self._pending:
+            self._finished_at = monotonic()
+
+    def _names_if_readable(self, where: str) -> tuple[list[str], list[tuple[str, bool]]]:
+        try:
+            return _names(where, self.hidden)
+        except OSError:
+            return [], []
+
+
+def _names(where: str, hidden: bool) -> tuple[list[str], list[tuple[str, bool]]]:
+    """The names in a folder, and which of them are folders, with whether each is only in the cloud."""
+    names, folders = [], []
+    with os.scandir(where) as items:
+        for item in items:
+            name = item.name
+            if not hidden and name.startswith("."):
+                continue
+            names.append(name)
+            if item.is_dir(follow_symlinks=False):
+                try:
+                    folders.append((name, macos.is_dataless(item.stat(follow_symlinks=False))))
+                except OSError:
+                    # It was removed meanwhile.
+                    continue
+    return names, folders
 
 
 def _items(paths: Iterable[Path], cloud: Path | None) -> list[Entry]:

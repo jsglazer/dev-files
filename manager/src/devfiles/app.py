@@ -10,7 +10,7 @@ from pathlib import Path
 from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal
+from textual.containers import Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.theme import Theme
@@ -31,9 +31,10 @@ from .core.entries import (
     size_text,
 )
 from .core.plan import Answer, PlanError, Step, check_name, plan, same_name
-from .core.views import Arrangement, NameTaken, PaneTabs, Place
+from .core.views import Arrangement, History, NameTaken, PaneTabs, Place
 from .dialogs import Choice, ChoiceDialog, CommandsDialog, ListDialog, PromptDialog, Switch, SwitchesDialog
 from .filelist import FileList, Header
+from .menubar import MenuBar
 from .operations import Change, Operations, Outcome, Progress, describe
 from .pane import Pane, TabStrip
 from .sidebar import Item, Sidebar
@@ -51,7 +52,7 @@ class DevFilesApp(App[None]):
         # The screen has its own use for tab, so these go first.
         *(
             Binding(keys, action, label, show=False, priority="tab" in keys)
-            for action, keys, _, label, _ in COMMANDS
+            for action, keys, _, label, *_ in COMMANDS
         ),
         Binding("super+q", "close_app", show=False, priority=True),
         Binding("up", "cursor(-1)", show=False),
@@ -65,7 +66,7 @@ class DevFilesApp(App[None]):
         Binding("pageup", "page(-1)", show=False),
         Binding("pagedown", "page(1)", show=False),
         Binding("enter", "choose", show=False),
-        Binding("escape", "back", show=False),
+        Binding("escape", "escape", show=False),
         Binding("f20", "command_held(True)", show=False, priority=True),
         Binding("f21", "command_held(False)", show=False, priority=True),
         Binding("f24", "load_theme", show=False, priority=True),
@@ -116,9 +117,11 @@ class DevFilesApp(App[None]):
     def compose(self) -> ComposeResult:
         with Horizontal(id="main"):
             yield Sidebar()
-            with Horizontal(id="panes"):
-                for index, tabs in enumerate(self.arrangement.panes):
-                    yield Pane(tabs, self._cloud, id=f"pane-{index}")
+            with Vertical(id="work"):
+                yield MenuBar()
+                with Horizontal(id="panes"):
+                    for index, tabs in enumerate(self.arrangement.panes):
+                        yield Pane(tabs, self._cloud, id=f"pane-{index}")
         yield StatusBar()
 
     def on_mount(self) -> None:
@@ -215,12 +218,32 @@ class DevFilesApp(App[None]):
         self._mark_active()
         self._show_sidebar()
 
-    def _show_tabs(self, pane: Pane, tabs: PaneTabs, select: Path | None = None) -> None:
+    def _show_tabs(
+        self, pane: Pane, tabs: PaneTabs, select: Path | None = None, history: History | None = None
+    ) -> None:
+        self._keep_tabs(pane, tabs)
+        pane.show_tabs(tabs, select, history)
+        self._show_menu_bar()
+        self._report()
+
+    def _keep_tabs(self, pane: Pane, tabs: PaneTabs) -> None:
         panes = list(self.arrangement.panes)
         panes[self.panes.index(pane)] = tabs
         self.arrangement = replace(self.arrangement, panes=(panes[0], panes[1]))
-        pane.show_tabs(tabs, select)
-        self._report()
+
+    def _show_menu_bar(self) -> None:
+        """Show which buttons do something in the active pane."""
+        tabs, history = self.pane.tabs, self.pane.history
+        usable = {
+            "back": bool(history.earlier),
+            "forward": bool(history.later),
+            "move_tab(-1)": tabs.active > 0,
+            "move_tab(1)": tabs.active < len(tabs.places) - 1,
+        }
+        self.query_one(MenuBar).show({action for action, works in usable.items() if works})
+
+    async def on_menu_bar_chosen(self, event: MenuBar.Chosen) -> None:
+        await self.run_action(event.action)
 
     def _go(self, place: Place, select: Path | None = None) -> None:
         """Show a place in the active tab, or go to the tab that has it if folders may not repeat."""
@@ -237,6 +260,7 @@ class DevFilesApp(App[None]):
         for index, pane in enumerate(self.panes):
             pane.strip.is_active = index == self._active
             pane.strip.refresh()
+        self._show_menu_bar()
         self._describe_selection()
         self._report()
 
@@ -410,7 +434,7 @@ class DevFilesApp(App[None]):
         else:
             self.action_rename()
 
-    def action_back(self) -> None:
+    def action_escape(self) -> None:
         """Esc: stop a drag, leave the sidebar, then clear the filter, the selection or the operation."""
         for pane in self.panes:
             if pane.files.drag_paths:
@@ -501,7 +525,13 @@ class DevFilesApp(App[None]):
         if not self.arrangement.dual and self._active == 1:
             # Keep the pane that is in use.
             self.arrangement = replace(self.arrangement, panes=self.arrangement.panes[::-1])
-        self._show_arrangement()
+            histories = [pane.history for pane in self.panes]
+            self._show_arrangement()
+            for pane, history in zip(self.panes, reversed(histories), strict=True):
+                pane.history = history
+            self._show_menu_bar()
+        else:
+            self._show_arrangement()
         self.record("Showing two panes" if self.arrangement.dual else "Showing one pane")
 
     def action_split(self) -> None:
@@ -532,6 +562,33 @@ class DevFilesApp(App[None]):
 
     def action_next_tab(self) -> None:
         self._show_tabs(self.pane, self.pane.tabs.showing(self.pane.tabs.active + 1))
+
+    def action_move_tab(self, step: int) -> None:
+        pane = self.pane
+        tabs = pane.tabs.moving(step)
+        if tabs != pane.tabs:
+            self._keep_tabs(pane, tabs)
+            pane.move_tab(tabs)
+            self._show_menu_bar()
+
+    def action_back(self) -> None:
+        """Show the place that was in this pane before."""
+        history = self.pane.history
+        if history.earlier:
+            self._revisit(history.earlier[-1], history.going_back(self.pane.place))
+
+    def action_forward(self) -> None:
+        history = self.pane.history
+        if history.later:
+            self._revisit(history.later[-1], history.going_forward(self.pane.place))
+
+    def _revisit(self, place: Place, history: History) -> None:
+        """Go to the tab that has a place, or show it in the active one."""
+        tabs = self.pane.tabs
+        self._show_tabs(
+            self.pane, tabs.opening(place) if place in tabs.places else tabs.going_to(place), history=history
+        )
+        self.record(f"Showing {_home(place.folder) if place.folder else place.title}")
 
     def action_filter(self) -> None:
         self.pane.start_filter()
@@ -1172,7 +1229,7 @@ class DevFilesApp(App[None]):
         if pane is None:
             return None
         if isinstance(widget, TabStrip):
-            index = widget.index_at(x)
+            index = widget.index_at(x, y)
             return pane.tabs.places[index].folder if index is not None else None
         if isinstance(widget, FileList):
             row = widget.row_at(y)
@@ -1191,7 +1248,9 @@ class DevFilesApp(App[None]):
         sidebar.drop_row = sidebar.row_at(event.y) if event and widget is sidebar else None
         sidebar.refresh()
         for pane in self.panes:
-            pane.strip.drop_index = pane.strip.index_at(event.x) if event and widget is pane.strip else None
+            pane.strip.drop_index = (
+                pane.strip.index_at(event.x, event.y) if event and widget is pane.strip else None
+            )
             pane.strip.refresh()
             row = pane.files.row_at(event.y) if event and widget is pane.files else None
             pane.files.drop_row = row if row is not None and pane.files.entries[row].is_folder else None
@@ -1234,7 +1293,7 @@ _APP_ACTIONS = {action.partition("(")[0] for action, *_ in COMMANDS} | {
     "page",
     "end",
     "choose",
-    "back",
+    "escape",
 }
 
 
