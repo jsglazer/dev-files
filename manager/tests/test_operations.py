@@ -224,6 +224,65 @@ def test_move_to_another_disk_notices_a_bad_copy(operations, system, folders, ot
     assert not tree(target)
 
 
+def test_move_to_a_disk_that_keeps_tags_in_companion_files(
+    operations, system, folders, other_disk, monkeypatch
+):
+    source, target = folders
+    item = build(source / "moved")
+    real = system.copy_item
+
+    def copy(source, target, cancelled):
+        real(source, target, cancelled)
+        target.with_name(f"._{target.name}").write_bytes(b"tags")
+
+    monkeypatch.setattr(system, "copy_item", copy)
+    outcome = operations.move([Step(item, target / "moved")], Progress())
+    assert not outcome.problems
+    assert not item.exists()
+    assert (target / "moved/sub/b.txt").read_text() == "beta"
+
+
+@pytest.mark.parametrize("extra", ["other.txt", "._other.txt"])
+def test_move_notices_an_unexpected_item_in_the_copy(
+    operations, system, folders, other_disk, monkeypatch, extra
+):
+    source, target = folders
+    item = build(source / "moved")
+    before = tree(item)
+    real = system.copy_item
+
+    def copy(source, target, cancelled):
+        real(source, target, cancelled)
+        target.with_name(extra).write_text("extra")
+
+    monkeypatch.setattr(system, "copy_item", copy)
+    outcome = operations.move([Step(item, target / "moved")], Progress())
+    assert "changed while it was being copied" in outcome.problems[0]
+    assert tree(item) == before
+
+
+def test_companion_files_that_go_with_their_item_are_no_problem(operations, folders, other_disk, monkeypatch):
+    source, target = folders
+    item = source / "moved"
+    item.mkdir()
+    for name in ("a.txt", "._a.txt", "b.txt", "._b.txt"):
+        (item / name).write_text(name)
+    real = Path.unlink
+
+    def unlink(path, missing_ok=False):
+        real(path, missing_ok)
+        real(path.with_name(f"._{path.name}"), missing_ok=True)
+
+    monkeypatch.setattr(
+        module.os, "listdir", lambda path: sorted((p.name for p in Path(path).iterdir()), reverse=True)
+    )
+    monkeypatch.setattr(Path, "unlink", unlink)
+    outcome = operations.move([Step(item, target / "moved")], Progress())
+    assert not outcome.problems
+    assert [change.kind for change in outcome.changes] == ["move"]
+    assert not item.exists()
+
+
 def test_a_file_changed_after_the_check_is_kept(operations, folders, other_disk, monkeypatch):
     source, target = folders
     item = build(source / "moved")

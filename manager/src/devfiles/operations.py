@@ -24,6 +24,7 @@ from .core.plan import Step, is_within, same_name
 from .macos import Cancelled
 
 PARTIAL_PREFIX = ".devfiles-partial-"
+_COMPANION = "._"
 _CHUNK = 1 << 20
 
 
@@ -276,7 +277,9 @@ class Operations:
         checked: list[tuple[Path, os.stat_result]] = []
         if stat.S_ISDIR(info.st_mode):
             names = os.listdir(source)
-            if sorted(names) != sorted(os.listdir(copy)):
+            # A disk that can't store tags and the like, such as exFAT, keeps them in "._name" files beside the items.
+            expected = {*names, *(f"{_COMPANION}{name}" for name in names)}
+            if not set(names) <= set(os.listdir(copy)) <= expected:
                 raise OSError(errno.EIO, "It changed while it was being copied", str(source))
             for name in names:
                 checked += self._compare(source / name, copy / name, progress)
@@ -298,6 +301,7 @@ class Operations:
     def _remove_checked(self, checked: list[tuple[Path, os.stat_result]]) -> None:
         """Remove originals whose copies were compared. Anything changed or added since then stays."""
         left = None
+        originals = {path for path, _ in checked}
         for path, before in checked:
             try:
                 if stat.S_ISDIR(before.st_mode):
@@ -312,6 +316,10 @@ class Operations:
                     raise OSError(errno.EBUSY, "it changed during the move", str(path))
                 path.unlink()
             except OSError as error:
+                # On such a disk, macOS removes "._name" together with the item it belongs to.
+                owner = path.with_name(path.name.removeprefix(_COMPANION) or path.name)
+                if isinstance(error, FileNotFoundError) and owner != path and owner in originals:
+                    continue
                 left = left or error
         if left is not None:
             raise OSError(
