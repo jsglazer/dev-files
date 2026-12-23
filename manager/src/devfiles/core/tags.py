@@ -40,5 +40,13 @@ def parse(data: bytes | None) -> tuple[Tag, ...]:
 
 def query(name: str) -> str:
     """The Spotlight query for items with a tag."""
-    escaped = name.replace("\\", "\\\\").replace('"', '\\"').replace("*", "\\*")
-    return f'kMDItemUserTags == "{escaped}"'
+    return f'kMDItemUserTags == "{_escaped(name)}"'
+
+
+def name_query(text: str) -> str:
+    """The Spotlight query for items with some text in their name, in capitals or not."""
+    return f'kMDItemFSName == "*{_escaped(text)}*"c'
+
+
+def _escaped(text: str) -> str:
+    return text.replace("\\", "\\\\").replace('"', '\\"').replace("*", "\\*")

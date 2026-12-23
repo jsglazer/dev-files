@@ -1,5 +1,6 @@
 """What a pane lists, and how it is sorted, filtered and written out."""
 
+import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -83,11 +84,16 @@ class Layout:
         )
 
 
+def folded(text: str) -> str:
+    """Text to compare without regard to case or to how accents are stored."""
+    return unicodedata.normalize("NFC", text).casefold()
+
+
 def natural(text: str) -> tuple:
     """A sort key that puts "file 9" before "file 10" and ignores case, as Finder does."""
     parts: list[tuple[int, int, str]] = []
     digits = word = ""
-    for character in unicodedata.normalize("NFC", text).casefold() + "\0":
+    for character in folded(text) + "\0":
         if character in "0123456789":
             if word:
                 parts.append((1, 0, word))
@@ -106,12 +112,11 @@ def natural(text: str) -> tuple:
 
 def arrange(entries: Iterable[Entry], layout: Layout, pattern: str = "", hidden: bool = False) -> list[Entry]:
     """The entries to show: folders first, filtered and in order."""
-    wanted = unicodedata.normalize("NFC", pattern).casefold()
+    wanted = folded(pattern)
     shown = [
         entry
         for entry in entries
-        if (hidden or not entry.name.startswith("."))
-        and wanted in unicodedata.normalize("NFC", entry.name).casefold()
+        if (hidden or not entry.name.startswith(".")) and wanted in folded(entry.name)
     ]
     shown.sort(key=lambda entry: (natural(entry.name), str(entry.path)))
     if layout.sort == "name":
@@ -156,13 +161,13 @@ def outline(
 
 def find_typed(names: list[str], typed: str, cursor: int) -> int | None:
     """The row that typing goes to: the first name that starts with it. Repeating one character goes on to the next."""
-    folded = [unicodedata.normalize("NFC", name).casefold() for name in names]
-    wanted = unicodedata.normalize("NFC", typed).casefold()
-    for index, name in enumerate(folded):
+    plain = [folded(name) for name in names]
+    wanted = folded(typed)
+    for index, name in enumerate(plain):
         if name.startswith(wanted):
             return index
     if len(set(wanted)) == 1:
-        matches = [index for index, name in enumerate(folded) if name.startswith(wanted[0])]
+        matches = [index for index, name in enumerate(plain) if name.startswith(wanted[0])]
         return next((index for index in matches if index > cursor), matches[0] if matches else None)
     return None
 
@@ -225,8 +230,17 @@ def count_text(paths: Iterable[Path]) -> str:
     return f"“{display(listed[0].name)}”" if len(listed) == 1 else f"{len(listed)} items"
 
 
-def short(folder: Path, home: Path) -> str:
-    """A path with the home folder written as ~."""
+def short(folder: Path, home: Path, sign: str = "~") -> str:
+    """A path with the home folder written as ~, or as another sign such as $HOME."""
     if folder == home:
-        return "~"
-    return f"~/{folder.relative_to(home)}" if home in folder.parents else str(folder)
+        return sign
+    return f"{sign}/{folder.relative_to(home)}" if home in folder.parents else str(folder)
+
+
+def shell_path(path: Path, home: Path) -> str:
+    """A path to paste in a shell: ~ for the home folder, and a backslash before each special character."""
+    text = short(path, home)
+    sign = "~" if path == home or home in path.parents else ""
+    escaped = re.sub(r"[^\w/.,:=@%+\n-]", r"\\\g<0>", text.removeprefix(sign))
+    # A shell would drop an escaped line break.
+    return sign + escaped.replace("\n", "$'\\n'")

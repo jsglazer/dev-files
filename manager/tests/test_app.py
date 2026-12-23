@@ -9,10 +9,17 @@ import pytest
 from textual import events
 from textual._xterm_parser import XTermParser
 
-from devfiles import __version__, host
+from devfiles import __version__, host, macos
 from devfiles.app import COMMANDS, DevFilesApp
 from devfiles.core.entries import Tag
-from devfiles.dialogs import ChoiceDialog, CommandsDialog, ListDialog, PromptDialog, SwitchesDialog
+from devfiles.dialogs import (
+    ChoiceDialog,
+    CommandList,
+    CommandsDialog,
+    ListDialog,
+    PromptDialog,
+    SwitchesDialog,
+)
 from devfiles.sidebar import Sidebar
 from devfiles.store import Settings, Store
 
@@ -227,9 +234,9 @@ async def test_views(make, places, tmp_path):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await press(app, pilot, "ctrl+down", "shift+super+s", "W", "enter")
+        await press(app, pilot, "ctrl+down", "alt+super+s", "W", "enter")
         assert app.view == "W"
-        await press(app, pilot, "super+w", "tab", "ctrl+up", "shift+super+s", "super+a", "V", "enter")
+        await press(app, pilot, "super+w", "tab", "ctrl+up", "alt+super+s", "super+a", "V", "enter")
         assert list(app.library.views) == ["W", "V"]
         await press(app, pilot, "shift+super+v")
         assert isinstance(app.screen, ListDialog)
@@ -250,7 +257,7 @@ async def test_a_view_with_a_missing_folder_still_opens(make, places):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await press(app, pilot, "ctrl+down", "shift+super+s", "W", "enter")
+        await press(app, pilot, "ctrl+down", "alt+super+s", "W", "enter")
         (left / "sub/inner.txt").unlink()
         (left / "sub").rmdir()
         await press(app, pilot, "shift+super+v", "enter")
@@ -264,8 +271,8 @@ async def test_favorites_and_tags(make, places):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await press(app, pilot, "down", "super+f")
-        assert app.library.favorites == (left,)
+        await press(app, pilot, "ctrl+f")
+        assert app.library.favorites == (left / "sub",)
         headings = [item.title for item in app.query_one(Sidebar).items if item.kind == "heading"]
         assert headings == ["Views", "Folders", "Files", "Tags"]
         assert "Red" not in [item.title for item in app.query_one(Sidebar).items]
@@ -277,7 +284,7 @@ async def test_filter(make):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await press(app, pilot, "alt+super+f", "b", "full_stop")
+        await press(app, pilot, "shift+super+f", "b", "full_stop")
         assert listed(app) == ["b.txt"]
         await press(app, pilot, "enter", "alt+super+right")
         assert listed(app, 1) == ["b.txt"]
@@ -293,7 +300,7 @@ async def test_columns_everywhere_or_per_folder(make):
         assert isinstance(app.screen, SwitchesDialog)
         await press(app, pilot, "space", "escape")
         assert all("size" not in pane.files.columns.columns for pane in app.panes)
-        await press(app, pilot, "f29", "down", "enter", "escape")
+        await press(app, pilot, "f29", "down", "down", "enter", "escape")
         assert not app.settings.same_columns
         await press(app, pilot, "f28", "space", "escape")
         assert "size" in app.panes[0].files.columns.columns
@@ -505,7 +512,9 @@ async def test_the_filter_keeps_file_keys(make, places):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await press(app, pilot, "alt+super+f", "a", "super+left", "alt+super+left", "f30", "super+backspace")
+        await press(
+            app, pilot, "shift+super+f", "a", "super+left", "alt+super+left", "f30", "super+backspace"
+        )
         assert len(app.screen_stack) == 1
         assert not list(places[1].iterdir()) and (places[0] / "a.txt").exists()
 
@@ -515,7 +524,7 @@ async def test_new_file(make, places):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await press(app, pilot, "shift+super+n", "n", "enter")
+        await press(app, pilot, "alt+super+n", "n", "enter")
         assert (left / "n.txt").read_bytes() == b""
         assert app.pane.files.current.name == "n.txt"
         await press(app, pilot, "super+u")
@@ -548,9 +557,7 @@ async def test_file_favorites_and_sections(make, places, system):
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
         sidebar = app.query_one(Sidebar)
-        await press(app, pilot, "shift+super+f")
-        assert not app.library.files
-        await press(app, pilot, "down", "shift+super+f", "shift+tab")
+        await press(app, pilot, "down", "ctrl+f", "shift+tab")
         assert app.library.files == (left / "a.txt",)
         titles = [item.title for item in sidebar.items]
         assert titles[-2:] == ["Files", "Tags"]
@@ -573,7 +580,8 @@ async def test_right_click_on_a_view(make):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await press(app, pilot, "shift+super+s", "W", "enter")
+        app._save_settings(unique_folders=False)
+        await press(app, pilot, "alt+super+s", "W", "enter")
 
         async def choose(*keys):
             await pilot.click(Sidebar, offset=(5, 1), button=3)
@@ -601,11 +609,12 @@ async def test_saving_the_current_view(make):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
+        app._save_settings(unique_folders=False)
         # Without a current View this asks for a name.
         await press(app, pilot, "super+s", "W", "enter", "super+t", "super+s")
         assert len(app.screen_stack) == 1
         assert len(app.library.views["W"].panes[0].places) == 2
-        await press(app, pilot, "shift+super+s", "super+a", "V", "enter", "super+t")
+        await press(app, pilot, "alt+super+s", "super+a", "V", "enter", "super+t")
         # Saving in a View that isn't the current one asks first.
         for answer, tabs, current in [("n", 2, "V"), ("r", 3, "W")]:
             await pilot.click(Sidebar, offset=(5, 1), button=3)
@@ -620,11 +629,12 @@ async def test_brackets_change_tabs(make):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
+        app._save_settings(unique_folders=False)
         await press(app, pilot, "super+t", "left_square_bracket")
         assert app.pane.tabs.active == 0
         await press(app, pilot, "a", "right_square_bracket")
         assert app.pane.tabs.active == 1
-        await press(app, pilot, "alt+super+f", "left_square_bracket")
+        await press(app, pilot, "shift+super+f", "left_square_bracket")
         assert app.pane.pattern == "[" and app.pane.tabs.active == 1
 
 
@@ -633,7 +643,7 @@ async def test_favorite_folders_open_in_the_first_pane(make, places):
     app = make()
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await press(app, pilot, "tab", "super+f")
+        await press(app, pilot, "tab", "ctrl+f")
         spot = [item.title for item in app.query_one(Sidebar).items].index("right")
         await pilot.click(Sidebar, offset=(5, spot))
         await settle(app, pilot)
@@ -672,6 +682,156 @@ async def test_go_to_folder(make, places, monkeypatch):
         app.post_message(events.Paste(f"DEVFILES;goto;{places[0]}/sub"))
         await settle(app, pilot)
         assert app.pane.place.folder == places[0] / "sub"
+
+
+async def test_folders_open_once_in_a_pane(make, places):
+    left, right = places
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+
+        def tabs(index=0):
+            return [place.folder for place in app.panes[index].tabs.places]
+
+        await press(app, pilot, "super+t")
+        assert tabs() == [left] and "Already open" in last(app)
+        await press(app, pilot, "super+down", "super+t")
+        assert tabs() == [left, left / "sub"]
+        # Going up shows the tab that has the folder, and so does opening it again.
+        await press(app, pilot, "super+up")
+        assert app.pane.tabs.active == 0 and app.pane.files.current.name == "sub"
+        await press(app, pilot, "super+down")
+        assert tabs() == [left, left / "sub"] and app.pane.tabs.active == 1
+        # The other pane may have the same folder.
+        app._active = 1
+        app._open_folder(left)
+        assert tabs(1) == [right, left]
+        await press(app, pilot, "f29", "down", "enter", "escape")
+        assert not app.settings.unique_folders
+        await press(app, pilot, "super+t")
+        assert tabs(app._active).count(app.pane.place.folder) == 2
+        await press(app, pilot, "f29", "down", "enter", "escape")
+        assert all(len(set(tabs(index))) == len(tabs(index)) for index in (0, 1))
+    assert make().settings.unique_folders
+
+
+async def test_copying_paths_and_names(make, places, system, monkeypatch):
+    left, _ = places
+    monkeypatch.setenv("HOME", str(left.parent))
+    (left / "big folder").mkdir()
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        for key, text in [
+            ("shift+super+c", "~/left/big folder"),
+            ("shift+super+h", "$HOME/left/big folder"),
+            ("shift+super+s", "~/left/big\\ folder"),
+            ("shift+super+n", "big folder"),
+        ]:
+            await press(app, pilot, key)
+            assert system.clipboard == text
+        await press(app, pilot, "shift+down", "shift+super+c")
+        assert system.clipboard == "~/left/big folder\n~/left/sub"
+        await press(app, pilot, "ctrl+f", "shift+tab", "home", "down", "down", "shift+super+n")
+        assert system.clipboard == "big folder"
+
+
+async def test_finding_in_subfolders(make, places):
+    left, right = places
+    (left / "sub/deep").mkdir()
+    (left / "sub/deep/a found.txt").write_text("x")
+    (left / ".secret").mkdir()
+    (left / ".secret/a hidden.txt").write_text("x")
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "super+f", "A")
+        assert listed(app) == ["a found.txt", "a.txt"]
+        assert str(app.pane.query_one(".found").render()) == "2 found"
+        await press(app, pilot, "enter")
+        assert str(app.pane.query_one(".path").render()).endswith("left/sub/deep")
+        await press(app, pilot, "super+full_stop")
+        assert listed(app) == ["a found.txt", "a hidden.txt", "a.txt"]
+        # A result isn't dropped into the folder that was searched.
+        await drag(app, pilot, row(app, 0, 0), row(app, 0, 2))
+        assert (left / "sub/deep/a found.txt").exists()
+        await press(app, pilot, "home", "super+right")
+        assert (right / "a found.txt").exists() and "a found.txt" not in listed(app)
+        await press(app, pilot, "super+u")
+        assert "a found.txt" in listed(app)
+        await press(app, pilot, "home", "super+up")
+        assert app.pane.place.folder == left / "sub/deep"
+        assert app.pane.files.current.name == "a found.txt" and not app.pane.searching
+
+
+async def test_finding_on_this_mac_and_ending_a_search(make, places, monkeypatch):
+    left, right = places
+    asked = []
+
+    def spotlight(query, limit, cancelled):
+        asked.append(query)
+        return [left / "sub/inner.txt", right / "gone.txt"]
+
+    monkeypatch.setattr(macos, "spotlight_first", spotlight)
+    (right / "x.txt").write_text("x")
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "end", "super+f", "i", "n")
+        assert listed(app) == ["inner.txt"] and not asked
+        await press(app, pilot, "alt+super+f")
+        assert asked == ['kMDItemFSName == "*in*"c'] and listed(app) == ["inner.txt"]
+        # Nothing can be moved into search results.
+        await press(app, pilot, "tab", "super+left")
+        assert "search results" in last(app)
+        await press(app, pilot, "shift+tab", "escape")
+        assert listed(app) == ["sub", "a.txt", "b.txt", "c.txt"]
+        assert app.pane.files.current.name == "c.txt"
+        # The filter takes over from a search.
+        await press(app, pilot, "super+f", "i", "shift+super+f", "b", "full_stop")
+        assert listed(app) == ["b.txt"] and not app.pane.searching
+
+
+async def test_the_list_of_commands(make):
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "f1")
+        dialog, commands = app.screen, app.screen.query_one(CommandList)
+
+        def labels():
+            return [str(option.prompt)[dialog.KEYS_WIDTH :] for option in commands.options]
+
+        def description():
+            return str(dialog.query_one(".command-description").render())
+
+        assert len(labels()) == len(COMMANDS)
+        await pilot.click("#label")
+        assert labels() == sorted(labels(), key=str.casefold)
+        await pilot.click("#label")
+        assert labels() == sorted(labels(), key=str.casefold, reverse=True)
+        await pilot.click("#written")
+        assert str(dialog.query_one("#written").render()) == "Keys ▲"
+        # One click only highlights.
+        await pilot.click(CommandList, offset=(30, 3))
+        assert app.screen is dialog and commands.highlighted == 3
+        chosen = next(item for item in COMMANDS if item.action == commands.highlighted_option.id)
+        assert description() == chosen.description
+        await pilot.click("#label-search")
+        await pilot.press(*"tab")
+        assert labels() and all("tab" in label.casefold() for label in labels())
+        await pilot.press("q", "enter")
+        assert app.screen is dialog and not labels() and description() == "No command matches"
+        await pilot.press(*["backspace"] * 4)
+        await pilot.click("#written-search")
+        await pilot.press(*"cmd", "space", "full_stop", "enter")
+        await settle(app, pilot)
+        assert app.settings.hidden_files and len(app.screen_stack) == 1
+        await press(app, pilot, "f1")
+        spot = [item.action for item in COMMANDS].index("filter")
+        await pilot.click(CommandList, offset=(30, spot), times=2)
+        await settle(app, pilot)
+        assert app.pane._field.display
 
 
 # ---------- The Mac app ----------

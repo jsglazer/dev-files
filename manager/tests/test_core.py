@@ -1,11 +1,14 @@
 import ast
 import plistlib
+import subprocess
 from pathlib import Path
 
 import pytest
 
 import devfiles
+from devfiles import scan
 from devfiles.core import tags, theme
+from devfiles.core.commands import has_keys
 from devfiles.core.entries import (
     COLUMNS,
     Entry,
@@ -17,6 +20,7 @@ from devfiles.core.entries import (
     find_typed,
     natural,
     outline,
+    shell_path,
     short,
     size_text,
 )
@@ -309,3 +313,57 @@ def test_find_typed():
     assert [find_typed(listed, typed, 0) for typed in ("a", "AZ", "b ", "7", "q")] == [1, 2, 3, 4, None]
     assert find_typed(listed, "aa", 1) == 2
     assert find_typed(listed, "aa", 2) == 1
+
+
+@pytest.mark.parametrize(
+    ("path", "written"),
+    [
+        ("/h", "~"),
+        ("/h/Camera Uploads/Pano", "~/Camera\\ Uploads/Pano"),
+        ("/h/~a/é (1)'s $x.txt", "~/\\~a/é\\ \\(1\\)\\'s\\ \\$x.txt"),
+        ("/other/a&b", "/other/a\\&b"),
+        ("/~/a\nb", "/\\~/a$'\\n'b"),
+    ],
+)
+def test_paths_for_a_shell(path, written):
+    assert shell_path(Path(path), Path("/h")) == written
+    out = subprocess.run(
+        ["/bin/zsh", "-fc", f"printf %s {written}"], check=True, capture_output=True, env={"HOME": "/h"}
+    )
+    assert out.stdout.decode() == path
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("", True),
+        ("⇧⌘C", True),
+        ("shift cmd c", True),
+        ("Cmd+Shift-C", True),
+        ("c", True),
+        ("comm", True),
+        ("opt", False),
+        ("cmd x", False),
+        ("⌥", False),
+    ],
+)
+def test_searching_for_keys(query, found):
+    assert has_keys("⇧⌘C", query) == found
+
+
+def test_keys_are_not_mixed_between_shortcuts():
+    assert has_keys("⌃↓ ⌘O", "ctrl down") and not has_keys("⌃↓ ⌘O", "ctrl o")
+
+
+def test_the_name_query_is_escaped():
+    assert tags.name_query('a"*\\') == 'kMDItemFSName == "*a\\"\\*\\\\*"c'
+
+
+def test_search_limit_and_cancelling(tmp_path):
+    for number in range(5):
+        (tmp_path / f"n{number}").write_text("")
+    assert len(scan.search("n", tmp_path, False, lambda: False, limit=3).entries) == 3
+    assert scan.search("n", tmp_path, False, lambda: False, limit=3).limited
+    assert not scan.search("n", tmp_path, False, lambda: True).entries
+    with pytest.raises(OSError):
+        scan.search("n", tmp_path / "gone", False, lambda: False)

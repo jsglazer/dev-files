@@ -22,6 +22,8 @@ class Settings:
     # Use one set of columns for every folder, instead of remembering each folder's own.
     same_columns: bool = True
     hidden_files: bool = False
+    # Show a folder only once in each pane.
+    unique_folders: bool = True
     sidebar: bool = True
     # The sections of the sidebar that are collapsed.
     collapsed: frozenset[str] = frozenset({"Files", "Tags"})
@@ -41,6 +43,7 @@ class Settings:
             "confirm_delete": self.confirm_delete,
             "same_columns": self.same_columns,
             "hidden_files": self.hidden_files,
+            "unique_folders": self.unique_folders,
             "sidebar": self.sidebar,
             "collapsed": sorted(self.collapsed),
             "layout": self.layout.to_json(),
@@ -57,6 +60,7 @@ class Settings:
             confirm_delete=value.get("confirm_delete") is not False,
             same_columns=value.get("same_columns") is not False,
             hidden_files=value.get("hidden_files") is True,
+            unique_folders=value.get("unique_folders") is not False,
             sidebar=value.get("sidebar") is not False,
             collapsed=frozenset(name for name in collapsed if isinstance(name, str))
             if isinstance(collapsed, list)

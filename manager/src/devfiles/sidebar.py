@@ -68,9 +68,9 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
         sections = {
             "Views": [Item("view", name) for name in library.views] or [Item("note", "⌘S saves open tabs")],
             "Folders": [Item("folder", path.name or "/", path) for path in library.favorites]
-            or [Item("note", "⌘F adds a folder")],
+            or [Item("note", "⌃F adds a folder")],
             "Files": [Item("file", path.name, path) for path in library.files]
-            or [Item("note", "⇧⌘F adds a file")],
+            or [Item("note", "⌃F adds a file")],
             "Tags": [Item("tag", tag.name, color=tag.color) for tag in tags or []]
             or [Item("note", "Looking…" if tags is None else "None")],
         }
@@ -159,7 +159,8 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
         on_accent = base + Style(bgcolor=colors["accent"], color=colors["fg-on-accent"])
         if item.kind == "heading":
             arrow = "▸" if item.title in self.collapsed else "▾"
-            style = (on_accent if at_cursor else base + Style(color=colors["muted"])) + Style(bold=True)
+            band = base + Style(bgcolor=colors["selection"], color=colors["fg"])
+            style = (on_accent if at_cursor else band) + Style(bold=True)
             return Strip([Segment(fit(f"{arrow} {item.title}", width), style)])
         if item.kind == "note":
             return Strip([Segment(fit(f"   {item.title}", width), base + Style(color=colors["muted"]))])

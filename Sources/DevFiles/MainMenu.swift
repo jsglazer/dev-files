@@ -22,16 +22,7 @@ enum MainMenu {
             item("Quit DevFiles", #selector(NSApplication.terminate(_:)), "q"),
         ])
         add("File", to: main, fileItems)
-        add("Edit", to: main, [
-            key("Undo Last Change", .undo, "u"),
-            alsoKey(.undo, "z"),
-            .separator(),
-            item("Paste Text", #selector(AppDelegate.pasteText), "v"),
-            key("Select All", .selectAll, "a"),
-            key("Select or Deselect Item", .toggleMark, "a", [.command, .shift]),
-            .separator(),
-            key("Filter…", .filter, "f", [.command, .option]),
-        ])
+        add("Edit", to: main, editItems)
         add("View", to: main, viewItems(profileMenu))
         add("Go", to: main, [
             key("Enclosing Folder", .goUp, up),
@@ -44,10 +35,9 @@ enum MainMenu {
             .separator(),
             key("Views…", .showViews, "v", [.command, .shift]),
             key("Save View", .updateView, "s"),
-            key("Save View As…", .saveView, "s", [.command, .shift]),
+            key("Save View As…", .saveView, "s", [.command, .option]),
             .separator(),
-            key("Add Folder to Favorites", .addFavorite, "f"),
-            key("Add File to Favorites", .addFavoriteFile, "f", [.command, .shift]),
+            key("Add to Favorites", .addFavorite, "f", [.control]),
         ])
         NSApp.windowsMenu = add("Window", to: main, [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
@@ -66,7 +56,7 @@ enum MainMenu {
             key("New Tab", .newTab, "t"),
             key("Close Tab", .closeTab, "w"),
             key("New Folder…", .newFolder, "n"),
-            key("New File…", .newFile, "n", [.command, .shift]),
+            key("New File…", .newFile, "n", [.command, .option]),
             key("Rename…", .rename, "r", [.command, .shift]),
             .separator(),
             key("Move to Other Pane", .move, right),
@@ -78,6 +68,26 @@ enum MainMenu {
             key("Move to Trash", .trash),
             key("Delete Immediately…", .delete, "\u{8}"),
             key("Ask Before Moving to Trash", .confirmDelete),
+        ]
+    }
+
+    private static var editItems: [NSMenuItem] {
+        [
+            key("Undo Last Change", .undo, "u"),
+            alsoKey(.undo, "z"),
+            .separator(),
+            item("Paste Text", #selector(AppDelegate.pasteText), "v"),
+            key("Select All", .selectAll, "a"),
+            key("Select or Deselect Item", .toggleMark, "a", [.command, .shift]),
+            .separator(),
+            key("Copy Path", .copyPath, "c", [.command, .shift]),
+            key("Copy Path with $HOME", .copyHomePath, "h", [.command, .shift]),
+            key("Copy Path for a Shell", .copyShellPath, "s", [.command, .shift]),
+            key("Copy Name", .copyName, "n", [.command, .shift]),
+            .separator(),
+            key("Find…", .find, "f"),
+            key("Find on This Mac…", .findEverywhere, "f", [.command, .option]),
+            key("Filter…", .filter, "f", [.command, .shift]),
         ]
     }
 

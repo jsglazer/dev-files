@@ -1,6 +1,7 @@
 """One pane: its tabs, where it is, the column titles and the files."""
 
 import asyncio
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,7 +11,7 @@ from rich.segment import Segment
 from rich.style import Style
 from textual import events, work
 from textual.app import ComposeResult
-from textual.containers import Vertical
+from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.strip import Strip
 from textual.widget import Widget
@@ -23,6 +24,8 @@ from .filelist import FileList, Header, fit
 from .operations import describe
 
 TAB_WIDTH = 24
+# Seconds without typing before a search starts.
+TYPING_DELAY = 0.25
 
 
 class TabStrip(Widget):
@@ -103,6 +106,11 @@ class Pane(Vertical):
         self.tabs = tabs
         self.everything: list[Entry] = []
         self.pattern = ""
+        # The text to search for. `searching` is where: "" for no search, "folder" or "mac".
+        self.wanted = ""
+        self.searching = ""
+        # Stops the search that is running.
+        self._stop = threading.Event()
         self._cloud = cloud
         self._layout: Callable[[str], tuple[Layout, bool]] = lambda _: (Layout(), False)
         # The folders expanded in the list, and the contents of those that are in this one.
@@ -116,12 +124,23 @@ class Pane(Vertical):
     def compose(self) -> ComposeResult:
         yield TabStrip()
         yield Static("", classes="path", markup=False)
-        yield Input(placeholder="Filter this folder", classes="filter", compact=True)
+        with Horizontal(classes="field"):
+            yield Static("", classes="field-label", markup=False)
+            yield Input(classes="filter", compact=True)
+            yield Static("", classes="found", markup=False)
         yield Header()
         yield FileList()
 
     def on_mount(self) -> None:
-        self.query_one(Input).display = False
+        self._field.display = False
+
+    def on_unmount(self) -> None:
+        # Quitting waits for threads.
+        self._stop.set()
+
+    @property
+    def _field(self) -> Horizontal:
+        return self.query_one(".field", Horizontal)
 
     @property
     def files(self) -> FileList:
@@ -136,6 +155,15 @@ class Pane(Vertical):
         return self.tabs.place
 
     @property
+    def shows_results(self) -> bool:
+        return bool(self.searching and self.wanted)
+
+    @property
+    def folder(self) -> Path | None:
+        """The folder that the list shows. A tag and search results aren't in one."""
+        return None if self.shows_results else self.place.folder
+
+    @property
     def key(self) -> str:
         """What this folder's own columns are saved under."""
         return str(self.place.folder) if self.place.folder else f"tag:{self.place.tag}"
@@ -147,31 +175,50 @@ class Pane(Vertical):
     # ---------- Going somewhere ----------
 
     def show_tabs(self, tabs: PaneTabs, select: Path | None = None) -> None:
-        if self._shown and self.files.current:
+        if self._shown and self.files.current and not self.searching:
             self._remembered[self._shown] = self.files.current.path
         self.tabs = tabs
-        if self._shown != tabs.place:
-            self.everything, self.inside, self._signatures = [], {}, {}
+        if self._shown != tabs.place or self.searching:
             self.clear_filter()
-            self.files.reset()
-            self.files.show([], self._layout(self.key)[0], "Loading…")
+            self._empty()
             select = select or self._remembered.get(tabs.place)
         self._shown = tabs.place
         self.strip.show(tabs)
-        folder = tabs.place.folder
-        self.query_one(".path", Static).update(
-            display(short(folder, Path.home())) if folder else tabs.place.title
-        )
+        self._show_path()
         self.reload(select)
 
+    def _show_path(self) -> None:
+        """The open folder, or the one that the search result at the cursor is in."""
+        folder = self.place.folder
+        if self.shows_results and self.files.current:
+            folder = self.files.current.path.parent
+        self.query_one(".path", Static).update(
+            display(short(folder, Path.home()) if folder else self.place.title)
+        )
+
+    def on_file_list_moved(self) -> None:
+        self._show_path()
+
     @work(exclusive=True, group="load")
-    async def reload(self, select: Path | None = None) -> None:
-        """Read the folder again without holding up the screen. A newer request replaces this one."""
+    async def reload(self, select: Path | None = None, delay: float = 0) -> None:
+        """Read the folder or search again without holding up the screen. A newer request replaces this one."""
+        self._stop.set()
+        self._stop = stop = threading.Event()
+        if delay:
+            await asyncio.sleep(delay)
         place = self.place
-        problem = ""
+        problem = summary = ""
         signatures: dict[Path, int | None] = {}
         try:
-            if place.folder:
+            if self.shows_results:
+                self._summarize("Searching…")
+                root = place.folder if self.searching == "folder" else None
+                hidden = self._layout(self.key)[1]
+                result = await asyncio.to_thread(
+                    scan.search, self.wanted, root, hidden, stop.is_set, self._cloud
+                )
+                found, summary = result.entries, _summary(result)
+            elif place.folder:
                 # Taken first, so that a change during the scan is noticed later.
                 signatures[place.folder] = await asyncio.to_thread(scan.signature, place.folder)
                 found = await asyncio.to_thread(scan.folder, place.folder, self._cloud)
@@ -179,6 +226,7 @@ class Pane(Vertical):
                 found = await asyncio.to_thread(scan.tagged, place.tag, self._cloud)
         except OSError as error:
             found, problem = [], f"Can't show this folder: {describe(error)}"
+        self._summarize(summary)
         inside, failed = await asyncio.to_thread(self._read_expanded, found, signatures)
         layout, hidden = self._layout(self.key)
         listed = await asyncio.to_thread(outline, found, inside, layout, self.pattern, hidden)
@@ -251,34 +299,84 @@ class Pane(Vertical):
         self._show(rows, layout, "", None)
 
     def _show(self, entries: list[Entry], layout: Layout, problem: str, select: Path | None) -> None:
-        empty = "Nothing matches" if self.pattern else "Nothing here"
+        empty = "Nothing matches" if self.pattern or self.shows_results else "Nothing here"
         self.query_one(Header).show(layout)
         self.files.show(entries, layout, problem or empty, select)
 
-    # ---------- Filter ----------
+    # ---------- Filter and search ----------
 
     def start_filter(self) -> None:
-        field = self.query_one(Input)
-        field.display = True
-        field.focus()
+        if self.searching:
+            self.end_filter()
+        self._open_field("Filter:")
+
+    def start_search(self, everywhere: bool) -> None:
+        """Ask for a name to find. The text of a search or filter that is open is used for this one."""
+        folder = None if everywhere else self.place.folder
+        if not self.shows_results and self.files.current:
+            self._remembered[self.place] = self.files.current.path
+        self.searching = "folder" if folder else "mac"
+        self.pattern = ""
+        self._open_field(f"Find in “{display(folder.name or '/')}”:" if folder else "Find on This Mac:")
+        self.wanted = self.query_one(Input).value.strip()
+        self.reload()
+
+    def _open_field(self, label: str) -> None:
+        self.query_one(".field-label", Static).update(label)
+        self._field.display = True
+        self.query_one(Input).focus()
+
+    def _summarize(self, text: str) -> None:
+        self.query_one(".found", Static).update(text)
 
     def clear_filter(self) -> bool:
-        """Remove the filter. Returns whether there was one."""
+        """Remove the filter or search. Returns whether there was one."""
         field = self.query_one(Input)
-        had = field.display
+        had = self._field.display
         if field.has_focus:
             self.files.focus()
-        field.display = False
-        self.pattern = ""
+        self._field.display = False
+        self.pattern = self.wanted = self.searching = ""
+        self._summarize("")
         with field.prevent(Input.Changed):
             field.value = ""
         return had
 
+    def end_filter(self) -> bool:
+        """Remove the filter or search and show the folder. Returns whether there was one."""
+        searched = self.shows_results
+        had = self.clear_filter()
+        if searched:
+            self._empty()
+            self.reload(self._remembered.get(self.place))
+        elif had:
+            self.rearrange()
+        return had
+
+    def _empty(self) -> None:
+        """Take away the list until the folder is read."""
+        self.everything, self.inside, self._signatures = [], {}, {}
+        self.files.reset()
+        self.files.show([], self._layout(self.key)[0], "Loading…")
+
     def on_input_changed(self, event: Input.Changed) -> None:
         event.stop()
-        self.pattern = event.value
-        self.rearrange()
+        if self.searching:
+            self.wanted = event.value.strip()
+            self.files.cursor = 0
+            self.reload(delay=TYPING_DELAY)
+        else:
+            self.pattern = event.value
+            self.rearrange()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
         self.files.focus()
+
+
+def _summary(result: scan.Found) -> str:
+    count = len(result.entries)
+    parts = [f"first {count} found" if result.limited else f"{count} found"]
+    if result.skipped:
+        parts.append(f"{result.skipped} online-only folder{'s' * (result.skipped > 1)} not searched")
+    return ", ".join(parts)

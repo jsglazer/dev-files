@@ -2,13 +2,16 @@
 
 import os
 import stat
+from collections import deque
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import macos
 from .core import tags
-from .core.entries import Entry, Tag
+from .core.entries import Entry, Tag, folded
 
+SEARCH_LIMIT = 2000
 _kinds: dict[str, str] = {}
 
 
@@ -22,6 +25,58 @@ def folder(path: Path, cloud: Path | None = None) -> list[Entry]:
 def tagged(name: str, cloud: Path | None = None) -> list[Entry]:
     """Everything that Spotlight knows with a Finder tag."""
     return _items(macos.spotlight(tags.query(name)), cloud)
+
+
+@dataclass(frozen=True)
+class Found:
+    """What a search found."""
+
+    entries: list[Entry]
+    # Whether it stopped at the limit.
+    limited: bool = False
+    # Folders that are only in the cloud. Looking inside would make macOS fetch them.
+    skipped: int = 0
+
+
+def search(
+    text: str,
+    root: Path | None,
+    hidden: bool,
+    cancelled: Callable[[], bool],
+    cloud: Path | None = None,
+    limit: int = SEARCH_LIMIT,
+) -> Found:
+    """Items with some text in their name: in a folder and its subfolders, or on the whole Mac without one."""
+    if root is None:
+        paths = macos.spotlight_first(tags.name_query(text), limit, cancelled)
+        shown = [path for path in paths if hidden or not any(part.startswith(".") for part in path.parts)]
+        return Found(_items(shown, cloud), limited=len(paths) == limit)
+    wanted = folded(text)
+    paths, skipped = [], 0
+    # Level by level, so that the nearest items come first. The first folder must be readable, others may not be.
+    pending = deque([root])
+    while pending and not cancelled():
+        where = pending.popleft()
+        try:
+            with os.scandir(where) as items:
+                for item in items:
+                    if not hidden and item.name.startswith("."):
+                        continue
+                    path = Path(item.path)
+                    if wanted in folded(item.name):
+                        paths.append(path)
+                        if len(paths) == limit:
+                            return Found(_items(paths, cloud), limited=True, skipped=skipped)
+                    if not item.is_dir(follow_symlinks=False) or (path.suffix and macos.is_package(path)):
+                        continue
+                    if macos.is_dataless(item.stat(follow_symlinks=False)):
+                        skipped += 1
+                    else:
+                        pending.append(path)
+        except OSError:
+            if where == root:
+                raise
+    return Found(_items(paths, cloud), skipped=skipped)
 
 
 def _items(paths: Iterable[Path], cloud: Path | None) -> list[Entry]:

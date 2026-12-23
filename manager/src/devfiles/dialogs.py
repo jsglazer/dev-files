@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical
+from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
+from .core.commands import Command, matching
 from .core.entries import display
 
 
@@ -166,21 +167,100 @@ class SwitchesDialog(ModalScreen[None]):
             listed.replace_option_prompt_at_index(number, self._text(switch))
 
 
+class CommandList(OptionList):
+    """A click only highlights a command, so that its description can be read. A double click runs it."""
+
+    def on_click(self, event: events.Click) -> None:
+        event.prevent_default()
+        index = event.style.meta.get("option")
+        if index is not None:
+            self.highlighted = index
+            if event.chain == 2:
+                self.action_select()
+
+
 class CommandsDialog(ModalScreen[str | None]):
-    """Every command with its keys. Choosing one runs it."""
+    """Every command with its keys and what it does, to search and sort. Return runs the highlighted one."""
 
-    BINDINGS = [Binding("escape", "dismiss(None)", show=False)]
+    BINDINGS = [
+        Binding("escape", "dismiss(None)", show=False),
+        Binding("up", "move(-1)", show=False),
+        Binding("down", "move(1)", show=False),
+    ]
+    KEYS_WIDTH = 20
+    HEADINGS = {"written": "Keys", "label": "Command"}
 
-    def __init__(self, commands: Sequence[tuple[str, str, str]]) -> None:
+    def __init__(self, commands: Sequence[Command]) -> None:
         super().__init__()
-        self._commands = commands
+        self._commands = list(commands)
+        # The column that the list is sorted by. At first the commands are grouped by what they are for.
+        self._sort = ""
+        self._reverse = False
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog commands"):
             yield Static("Commands", classes="dialog-title")
-            yield OptionList(
-                *(Option(Content(f"{keys:<15}{label}"), id=action) for action, keys, label in self._commands)
-            )
+            with Horizontal(classes="command-search"):
+                yield Input(placeholder="Search keys", id="written-search", compact=True)
+                yield Input(placeholder="Search commands", id="label-search", compact=True)
+            with Horizontal(classes="command-headings"):
+                for name in self.HEADINGS:
+                    yield Static(id=name, markup=False)
+            yield CommandList()
+            yield Static("", classes="command-description", markup=False)
+            yield Static("return or a double click runs the command, esc closes", classes="dialog-detail")
+
+    def on_mount(self) -> None:
+        self.query_one("#label-search").focus()
+        self._show()
+
+    def _show(self) -> None:
+        """List the commands that fit both boxes, with the first one highlighted."""
+        listed = self.query_one(CommandList)
+        label, written = (self.query_one(f"#{name}-search", Input).value for name in ("label", "written"))
+        found = matching(self._commands, label, written)
+        if self._sort:
+            found.sort(key=lambda command: getattr(command, self._sort).casefold(), reverse=self._reverse)
+        for name, title in self.HEADINGS.items():
+            arrow = (" ▼" if self._reverse else " ▲") if name == self._sort else ""
+            self.query_one(f"#{name}", Static).update(title + arrow)
+        listed.clear_options()
+        listed.add_options(
+            Option(Content(f"{command.written:<{self.KEYS_WIDTH}}{command.label}"), id=command.action)
+            for command in found
+        )
+        listed.highlighted = 0 if found else None
+        self._describe()
+
+    def _describe(self) -> None:
+        option = self.query_one(CommandList).highlighted_option
+        text = next(
+            (command.description for command in self._commands if option and command.action == option.id), ""
+        )
+        self.query_one(".command-description", Static).update(text or "No command matches")
+
+    def on_click(self, event: events.Click) -> None:
+        name = event.widget.id if event.widget else None
+        if name in self.HEADINGS:
+            self._reverse = not self._reverse if name == self._sort else False
+            self._sort = name
+            self._show()
+
+    def on_input_changed(self) -> None:
+        self._show()
+
+    def on_input_submitted(self) -> None:
+        self.query_one(CommandList).action_select()
+
+    def action_move(self, step: int) -> None:
+        listed = self.query_one(CommandList)
+        if step > 0:
+            listed.action_cursor_down()
+        else:
+            listed.action_cursor_up()
+
+    def on_option_list_option_highlighted(self) -> None:
+        self._describe()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         self.dismiss(event.option.id)

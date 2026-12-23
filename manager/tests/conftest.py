@@ -87,6 +87,7 @@ class GuardedSystem:
         self.trash_error: OSError | None = None
         self.rename_error: OSError | None = None
         self.opened: list[Path] = []
+        self.clipboard = ""
 
     def _check(self, *paths: Path) -> None:
         for path in paths:
@@ -127,6 +128,10 @@ class GuardedSystem:
     def reveal(self, path):
         self.opened.append(path)
         return ""
+
+    def copy_text(self, text):
+        self.clipboard = text
+        return True
 
     def quick_look(self, paths):
         self.opened.extend(paths)

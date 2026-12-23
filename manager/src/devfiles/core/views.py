@@ -50,6 +50,14 @@ class PaneTabs:
         after = self.active + 1
         return PaneTabs((*self.places[:after], place, *self.places[after:]), after)
 
+    def opening(self, place: Place) -> "PaneTabs":
+        """Show the tab that has a place, or add one."""
+        return self.showing(self.places.index(place)) if place in self.places else self.adding(place)
+
+    def without_duplicates(self) -> "PaneTabs":
+        places = tuple(dict.fromkeys(self.places))
+        return PaneTabs(places, places.index(self.place))
+
     def closing(self, index: int) -> "PaneTabs":
         if len(self.places) == 1 or not 0 <= index < len(self.places):
             return self

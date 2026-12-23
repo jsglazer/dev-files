@@ -18,7 +18,18 @@ from textual.widgets import Input
 
 from . import host, macos, scan
 from .core import theme as devstyle
-from .core.entries import COLUMNS, TITLES, Tag, count_text, display, free_text, short, size_text
+from .core.commands import COMMANDS
+from .core.entries import (
+    COLUMNS,
+    TITLES,
+    Tag,
+    count_text,
+    display,
+    free_text,
+    shell_path,
+    short,
+    size_text,
+)
 from .core.plan import Answer, PlanError, Step, check_name, plan, same_name
 from .core.views import Arrangement, NameTaken, PaneTabs, Place
 from .dialogs import Choice, ChoiceDialog, CommandsDialog, ListDialog, PromptDialog, Switch, SwitchesDialog
@@ -31,49 +42,6 @@ from .store import Store
 
 PACKAGE = Path(__file__).parent
 
-# Action, keys, how the keys are written, and what it does. The ⌘ keys come from the Mac menus. So do f25 and later:
-# those stand for menu items without a key. The only characters are [ and ], because typing goes to a file's name.
-COMMANDS = [
-    ("open", "super+enter,ctrl+down,super+down,super+o", "⌘return ⌃↓ ⌘↓ ⌘O", "Open, a folder in a new tab"),
-    ("go_up", "ctrl+up,super+up", "⌃↑ ⌘↑", "Go up a folder"),
-    ("go_to_folder", "shift+super+g", "⇧⌘G", "Go to a folder"),
-    ("move", "super+left,super+right", "⌘← ⌘→", "Move to the other pane"),
-    ("copy", "alt+super+left,alt+super+right", "⌥⌘← ⌥⌘→", "Copy to the other pane"),
-    ("trash", "backspace,delete,f30", "delete", "Move to the Trash"),
-    ("delete", "super+backspace", "⌘delete", "Delete immediately, without the Trash"),
-    ("undo", "super+u,super+z", "⌘U ⌘Z", "Undo the last change"),
-    ("refresh", "super+r", "⌘R", "Refresh"),
-    ("rename", "shift+super+r", "return ⇧⌘R", "Rename"),
-    ("new_folder", "super+n", "⌘N", "New folder"),
-    ("new_file", "shift+super+n", "⇧⌘N", "New file"),
-    ("quick_look", "super+y", "space ⌘Y", "Quick Look"),
-    ("filter", "alt+super+f", "⌥⌘F", "Filter this folder"),
-    ("toggle_mark", "shift+super+a", "⇧⌘A", "Select or deselect the item"),
-    ("select_all", "ctrl+a,super+a", "⌃A ⌘A", "Select all"),
-    ("next_area(1)", "tab", "tab", "Next of the sidebar and the panes"),
-    ("next_area(-1)", "shift+tab", "⇧tab", "Previous of the sidebar and the panes"),
-    ("new_tab", "super+t", "⌘T", "New tab"),
-    ("close_tab", "super+w", "⌘W", "Close tab"),
-    ("previous_tab", "left_square_bracket,super+left_square_bracket", "[ ⌘[", "Previous tab"),
-    ("next_tab", "right_square_bracket,super+right_square_bracket", "] ⌘]", "Next tab"),
-    ("favorite", "super+f", "⌘F", "Add the folder to the favorites"),
-    ("favorite_file", "shift+super+f", "⇧⌘F", "Add the file to the favorites"),
-    ("update_view", "super+s", "⌘S", "Save the open tabs in the current View"),
-    ("save_view", "shift+super+s", "⇧⌘S", "Save the open tabs as a new View"),
-    ("views", "shift+super+v", "⇧⌘V", "Choose a View"),
-    ("sidebar", "super+b", "⌘B", "Show or hide the sidebar"),
-    ("download", "shift+super+d", "⇧⌘D", "Dropbox: download online-only files now"),
-    ("hidden", "super+full_stop", "⌘.", "Show or hide hidden files"),
-    ("dual", "f25", "menu", "One or two panes"),
-    ("split", "f26", "menu", "Panes side by side or stacked"),
-    ("reveal", "f27", "menu", "Show in Finder"),
-    ("columns", "f28", "menu", "Columns"),
-    ("settings", "f29", "menu", "Settings"),
-    ("confirm_delete", "f31", "menu", "Ask before moving to the Trash, on or off"),
-    ("commands", "f1,super+p", "F1 ⌘P", "All commands"),
-    ("quit", "ctrl+q", "⌃Q ⌘Q", "Quit"),
-]
-
 
 class DevFilesApp(App[None]):
     TITLE = "DevFiles"
@@ -83,7 +51,7 @@ class DevFilesApp(App[None]):
         # The screen has its own use for tab, so these go first.
         *(
             Binding(keys, action, label, show=False, priority="tab" in keys)
-            for action, keys, _, label in COMMANDS
+            for action, keys, _, label, _ in COMMANDS
         ),
         Binding("super+q", "close_app", show=False, priority=True),
         Binding("up", "cursor(-1)", show=False),
@@ -129,7 +97,7 @@ class DevFilesApp(App[None]):
         if start:
             first = self.arrangement.panes[0]
             tabs = (
-                first.adding(Place(folder=start.resolve()))
+                self._with_tab(first, Place(folder=start.resolve()))
                 if session
                 else PaneTabs((Place(folder=start.resolve()),))
             )
@@ -224,7 +192,15 @@ class DevFilesApp(App[None]):
     def status(self) -> StatusBar:
         return self.query_one(StatusBar)
 
+    def _with_tab(self, tabs: PaneTabs, place: Place) -> PaneTabs:
+        """Add a tab, or show the one that has the place already if folders may not repeat."""
+        return tabs.opening(place) if self.settings.unique_folders else tabs.adding(place)
+
     def _show_arrangement(self) -> None:
+        if self.settings.unique_folders:
+            first, second = self.arrangement.panes
+            unique = (first.without_duplicates(), second.without_duplicates())
+            self.arrangement = replace(self.arrangement, panes=unique)
         container = self.query_one("#panes")
         dual = self.arrangement.dual
         if not dual and self._active:
@@ -247,11 +223,14 @@ class DevFilesApp(App[None]):
         self._report()
 
     def _go(self, place: Place, select: Path | None = None) -> None:
-        self._show_tabs(self.pane, self.pane.tabs.going_to(place), select)
+        """Show a place in the active tab, or go to the tab that has it if folders may not repeat."""
+        tabs = self.pane.tabs
+        repeats = self.settings.unique_folders and place in tabs.places
+        self._show_tabs(self.pane, tabs.opening(place) if repeats else tabs.going_to(place), select)
 
     def _open_folder(self, folder: Path) -> None:
         """Show a folder in a new tab of the active pane."""
-        self._show_tabs(self.pane, self.pane.tabs.adding(Place(folder=folder)))
+        self._show_tabs(self.pane, self._with_tab(self.pane.tabs, Place(folder=folder)))
         self.record(f"Opened {_home(folder)}")
 
     def _mark_active(self) -> None:
@@ -440,8 +419,8 @@ class DevFilesApp(App[None]):
                 return
         if self._in_sidebar:
             self.pane.files.focus()
-        elif self.pane.clear_filter():
-            self.pane.rearrange()
+        elif self.pane.end_filter():
+            pass
         elif self.pane.files.marked:
             self.pane.files.clear_marks()
         elif self._waiting:
@@ -471,7 +450,11 @@ class DevFilesApp(App[None]):
         if self._in_sidebar:
             return
         folder = self.pane.place.folder
-        if folder and folder.parent != folder:
+        if self.pane.shows_results:
+            if entry := self.pane.files.current:
+                self._go(Place(folder=entry.path.parent), select=entry.path)
+                self.record(f"Opened {_home(entry.path.parent)}")
+        elif folder and folder.parent != folder:
             self._go(Place(folder=folder.parent), select=folder)
             self.record(f"Opened {_home(folder.parent)}")
 
@@ -532,7 +515,10 @@ class DevFilesApp(App[None]):
         entry = self.pane.files.current
         inside = entry and entry.is_folder and entry.path in self.pane.files.marked
         place = Place(folder=entry.path) if inside else self.pane.place
-        self._show_tabs(self.pane, self.pane.tabs.adding(place))
+        if not inside and self.settings.unique_folders:
+            self.record(f"Already open: {place.title}")
+            return
+        self._show_tabs(self.pane, self._with_tab(self.pane.tabs, place))
         self.record(f"New tab: {place.title}")
 
     def action_close_tab(self) -> None:
@@ -549,6 +535,12 @@ class DevFilesApp(App[None]):
 
     def action_filter(self) -> None:
         self.pane.start_filter()
+
+    def action_find(self) -> None:
+        self.pane.start_search(everywhere=False)
+
+    def action_find_everywhere(self) -> None:
+        self.pane.start_search(everywhere=True)
 
     def action_toggle_mark(self) -> None:
         if not self._in_sidebar:
@@ -662,28 +654,19 @@ class DevFilesApp(App[None]):
         )
 
     def action_favorite(self) -> None:
-        """Add the selected folders, or the one that is open if none is selected."""
+        """Add the selected folders and files to their sections, or the open folder if it is empty."""
         if self._in_sidebar:
             return
-        folders = [entry.path for entry in self.pane.files.chosen if entry.is_folder]
-        if not folders and self.pane.place.folder:
-            folders = [self.pane.place.folder]
-        if folders:
+        chosen = self.pane.files.chosen
+        folders = [entry.path for entry in chosen if entry.is_folder]
+        files = [entry.path for entry in chosen if not entry.is_folder]
+        if not chosen and self.pane.folder:
+            folders = [self.pane.folder]
+        if folders or files:
             self._change_library(
-                lambda library: library.adding_favorites(folders), f"Added {count_text(folders)} to favorites"
+                lambda library: library.adding_favorites(folders).adding_files(files),
+                f"Added {count_text(folders + files)} to favorites",
             )
-
-    def action_favorite_file(self) -> None:
-        if self._in_sidebar:
-            return
-        files = [entry.path for entry in self.pane.files.chosen if not entry.is_folder]
-        if files:
-            self._change_library(
-                lambda library: library.adding_files(files),
-                f"Added {count_text(files)} to the favorite files",
-            )
-        else:
-            self.record("Select a file to add it to the favorites")
 
     async def _rename_view(self, item: Item) -> None:
         def check(name: str) -> str:
@@ -766,11 +749,21 @@ class DevFilesApp(App[None]):
                         lambda: self.settings.confirm_delete,
                         self.action_confirm_delete,
                     ),
+                    Switch(
+                        "Prevent duplicate folders in a pane",
+                        lambda: self.settings.unique_folders,
+                        self._toggle_unique_folders,
+                    ),
                     self._same_columns(),
                     Switch("Show hidden files", lambda: self.settings.hidden_files, self.action_hidden),
                 ],
             )
         )
+
+    def _toggle_unique_folders(self) -> None:
+        self._save_settings(unique_folders=not self.settings.unique_folders)
+        self._show_arrangement()
+        self.record(f"Preventing duplicate folders: {'on' if self.settings.unique_folders else 'off'}")
 
     def action_confirm_delete(self) -> None:
         self._save_settings(confirm_delete=not self.settings.confirm_delete)
@@ -780,13 +773,14 @@ class DevFilesApp(App[None]):
         self._save_settings(hidden_files=not self.settings.hidden_files)
         for pane in self.panes:
             pane.rearrange()
+            if pane.searching:
+                # A search leaves out what is in hidden folders.
+                pane.reload()
         self.record(f"Hidden files {'shown' if self.settings.hidden_files else 'hidden'}")
 
     @work
     async def action_commands(self) -> None:
-        action = await self.push_screen_wait(
-            CommandsDialog([(name, keys, label) for name, _, keys, label in COMMANDS])
-        )
+        action = await self.push_screen_wait(CommandsDialog(COMMANDS))
         if action:
             await self.run_action(action)
 
@@ -801,6 +795,30 @@ class DevFilesApp(App[None]):
         # An expanded folder brings its contents along.
         return [path for path in chosen if listed.isdisjoint(path.parents)]
 
+    def action_copy_path(self, style: str) -> None:
+        """Put the paths or names of the selected items on the clipboard, one per line."""
+        if self._in_sidebar:
+            item = self.query_one(Sidebar).selected
+            paths = [item.path] if item and item.path else []
+        else:
+            paths = [entry.path for entry in self.pane.files.chosen]
+        if not paths:
+            self.record("Select something to copy its path or name")
+            return
+        home = Path.home()
+        written = {
+            "tilde": _home,
+            "home": lambda path: short(path, home, "$HOME"),
+            "shell": lambda path: shell_path(path, home),
+            "name": lambda path: path.name or "/",
+        }[style]
+        lines = [written(path) for path in paths]
+        if self._system.copy_text("\n".join(lines)):
+            what = lines[0] if len(lines) == 1 else f"{len(lines)} {'names' if style == 'name' else 'paths'}"
+            self.record(f"On the clipboard: {what}")
+        else:
+            self.record("Can't use the clipboard")
+
     def action_copy(self) -> None:
         self._transfer(self._chosen(), moving=False)
 
@@ -812,9 +830,10 @@ class DevFilesApp(App[None]):
         if not sources:
             return
         if folder is None and self.other:
-            folder = self.other.place.folder
+            folder = self.other.folder
             if folder is None:
-                self.record("The other pane shows a tag, not a folder")
+                shown = "search results" if self.other.shows_results else "a tag"
+                self.record(f"The other pane shows {shown}, not a folder")
                 return
         if folder is None:
             verb = "Move" if moving else "Copy"
@@ -981,8 +1000,11 @@ class DevFilesApp(App[None]):
 
     @work
     async def _create(self, what: str, suggested: str, create: Callable[[Path], Change]) -> None:
-        parent = self.pane.place.folder
-        if parent is None or self._in_sidebar:
+        parent = self.pane.folder
+        if self._in_sidebar:
+            return
+        if parent is None:
+            self.record(f"Open a folder to make a new {what} in it")
             return
 
         def check(name: str) -> str:
@@ -1054,7 +1076,7 @@ class DevFilesApp(App[None]):
 
     @work
     async def action_reveal(self) -> None:
-        chosen = self._chosen() or ([self.pane.place.folder] if self.pane.place.folder else [])
+        chosen = self._chosen() or ([self.pane.folder] if self.pane.folder else [])
         if chosen:
             problem = await asyncio.to_thread(self._system.reveal, chosen[0])
             self.record(
@@ -1160,7 +1182,7 @@ class DevFilesApp(App[None]):
                     return entry.path
                 if entry.depth:
                     return entry.path.parent
-        return pane.place.folder
+        return pane.folder
 
     def _show_drop(self, event: FileList.Dragging | None) -> None:
         """Highlight what the items would be dropped on."""

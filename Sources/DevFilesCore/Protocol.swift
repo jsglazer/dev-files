@@ -52,15 +52,16 @@ public enum Report: Equatable, Sendable {
 /// tests on both sides check against it.
 public enum ManagerKey: String, CaseIterable, Sendable {
     case goUp, open, goToFolder, quit, newTab, closeTab, previousTab, nextTab, newFolder, newFile, rename, move, copy
-    case trash, delete, undo, refresh, selectAll, toggleMark, filter, quickLook, download, updateView, saveView
-    case showViews, addFavorite, addFavoriteFile, sidebar, hiddenFiles, commands, dualPane, splitDirection, reveal, columns
+    case trash, delete, undo, refresh, selectAll, toggleMark, filter, find, findEverywhere
+    case copyPath, copyHomePath, copyShellPath, copyName, quickLook, download, updateView, saveView
+    case showViews, addFavorite, sidebar, hiddenFiles, commands, dualPane, splitDirection, reveal, columns
     case settings, confirmDelete, commandDown, commandUp, themeChanged
 
     public var bytes: [UInt8] {
         Array("\u{1B}[\(Self.codes[self] ?? "")".utf8)
     }
 
-    /// The part after the semicolon is the modifiers: 9 is ⌘, 10 is ⇧⌘ and 11 is ⌥⌘. The commands with 1 have no
+    /// The part after the semicolon is the modifiers: 5 is ⌃, 9 is ⌘, 10 is ⇧⌘ and 11 is ⌥⌘. The commands with 1 have no
     /// shortcut, or one that also edits text, so they use function keys that no keyboard has.
     private static let codes: [ManagerKey: String] = [
         .goUp: "1;9A",
@@ -78,20 +79,25 @@ public enum ManagerKey: String, CaseIterable, Sendable {
         .refresh: letter("r"),
         .selectAll: letter("a"),
         .quickLook: letter("y"),
-        .addFavorite: letter("f"),
+        .addFavorite: letter("f", 5),
+        .find: letter("f"),
         .sidebar: letter("b"),
         .hiddenFiles: letter("."),
         .updateView: letter("s"),
         .commands: letter("p"),
         .goToFolder: letter("g", 10),
-        .newFile: letter("n", 10),
+        .newFile: letter("n", 11),
+        .copyPath: letter("c", 10),
+        .copyHomePath: letter("h", 10),
+        .copyShellPath: letter("s", 10),
+        .copyName: letter("n", 10),
         .rename: letter("r", 10),
         .toggleMark: letter("a", 10),
         .download: letter("d", 10),
-        .saveView: letter("s", 10),
+        .saveView: letter("s", 11),
         .showViews: letter("v", 10),
-        .addFavoriteFile: letter("f", 10),
-        .filter: letter("f", 11),
+        .filter: letter("f", 10),
+        .findEverywhere: letter("f", 11),
         .commandDown: "57383;1u",
         .commandUp: "57384;1u",
         .themeChanged: "57387;1u",

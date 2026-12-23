@@ -4,13 +4,14 @@ import contextlib
 import ctypes
 import errno
 import os
+import select
 import stat
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import objc
-from AppKit import NSWorkspace
+from AppKit import NSPasteboard, NSPasteboardTypeString, NSWorkspace
 from Foundation import NSURL, NSFileManager
 
 _libc = ctypes.CDLL(None, use_errno=True)
@@ -101,6 +102,41 @@ def spotlight(query: str) -> list[Path]:
         ["/usr/bin/mdfind", "-0", query], capture_output=True, check=False, stdin=subprocess.DEVNULL
     )
     return [Path(os.fsdecode(path)) for path in result.stdout.split(b"\0") if path.startswith(b"/")]
+
+
+def spotlight_first(query: str, limit: int, cancelled: Callable[[], bool]) -> list[Path]:
+    """The first items that match a Spotlight query. Spotlight can take long, so this stops when it is cancelled."""
+    found: list[Path] = []
+    rest = b""
+    with subprocess.Popen(
+        ["/usr/bin/mdfind", "-0", query],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL,
+        bufsize=0,
+    ) as process:
+        try:
+            while len(found) < limit and not cancelled():
+                if not select.select([process.stdout], [], [], 0.05)[0]:
+                    continue
+                data = process.stdout.read(65536)
+                if not data:
+                    break
+                *paths, rest = (rest + data).split(b"\0")
+                found += [Path(os.fsdecode(path)) for path in paths if path.startswith(b"/")]
+        finally:
+            process.kill()
+    return found[:limit]
+
+
+def copy_text(text: str) -> bool:
+    """Put text on the clipboard."""
+    with objc.autorelease_pool():
+        board = NSPasteboard.generalPasteboard()
+        board.clearContents()
+        return bool(
+            board.setString_forType_(os.fsencode(text).decode(errors="replace"), NSPasteboardTypeString)
+        )
 
 
 def _run(*arguments: str) -> str:
