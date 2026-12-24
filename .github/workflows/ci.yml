@@ -21,4 +21,6 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Test (Python)
         working-directory: manager
+        env:
+          PYTHONDONTWRITEBYTECODE: "1" # the tests refuse writes outside their folder, also of .pyc files
         run: uv run --locked pytest -q
