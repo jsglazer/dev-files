@@ -2,6 +2,8 @@
   "keys": {
     "goUp": {"bytes": "\u001b[1;9A", "key": "super+up"},
     "open": {"bytes": "\u001b[1;9B", "key": "super+down"},
+    "openBehind": {"bytes": "\u001b[1;10B", "key": "shift+super+down"},
+    "openOpposite": {"bytes": "\u001b[1;10A", "key": "shift+super+up"},
     "goToFolder": {"bytes": "\u001b[103;10u", "key": "shift+super+g"},
     "quit": {"bytes": "\u001b[113;9u", "key": "super+q"},
     "newTab": {"bytes": "\u001b[116;9u", "key": "super+t"},

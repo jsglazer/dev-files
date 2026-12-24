@@ -17,6 +17,8 @@ Type the start of a name to jump to it. Commands work on the selected items, or 
 | `⌘return` `⌃↓` `⌘↓` `⌘O` | Open the file, or the folder in a new tab |
 | `⌃↑` `⌘↑` | Go up a folder. From a search result, go to the folder that it is in |
 | `⌥⌘[` `⌥⌘]` | Go back and forward through the folders that the pane has shown |
+| `⇧⌘↓` | Open the folder in a new tab to the right, without leaving the current one |
+| `⇧⌘↑` | Open the folder in the last tab of the other pane |
 | `⇧⌘G` | Go to a folder in a new tab, with the Mac's own dialog |
 | `⌘←` `⌘→` | Move to the folder in the other pane. With one pane, DevFiles asks where |
 | `⌥⌘←` `⌥⌘→` | Copy to the folder in the other pane |

@@ -52,6 +52,13 @@ class PaneTabs:
         after = self.active + 1
         return PaneTabs((*self.places[:after], place, *self.places[after:]), after)
 
+    def adding_behind(self, place: Place) -> "PaneTabs":
+        """Add a tab to the right of the active one, which stays active."""
+        return replace(self.adding(place), active=self.active)
+
+    def adding_last(self, place: Place) -> "PaneTabs":
+        return PaneTabs((*self.places, place), len(self.places))
+
     def opening(self, place: Place) -> "PaneTabs":
         """Show the tab that has a place, or add one."""
         return self.showing(self.places.index(place)) if place in self.places else self.adding(place)

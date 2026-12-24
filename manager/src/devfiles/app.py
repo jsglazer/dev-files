@@ -110,6 +110,8 @@ class DevFilesApp(App[None]):
         self._progress = Progress()
         self._question: Future | None = None
         self._undo: list[list[Change]] = []
+        # What the last undo couldn't take back. Trying it once more in vain skips it.
+        self._stuck: list[Change] | None = None
         self._sent_title = ""
 
     # ---------- Setting up ----------
@@ -468,6 +470,39 @@ class DevFilesApp(App[None]):
             self._open_folder(entry.path)
             return
         self._open_file(entry.path)
+
+    def _folder_at_cursor(self) -> Path | None:
+        entry = None if self._in_sidebar else self.pane.files.current
+        if entry and entry.is_folder:
+            return entry.path
+        self.record("Choose a folder first")
+        return None
+
+    def action_open_behind(self) -> None:
+        """Open the folder at the cursor in a tab that doesn't come to the front."""
+        if not (folder := self._folder_at_cursor()):
+            return
+        pane, place = self.pane, Place(folder=folder)
+        if self.settings.unique_folders and place in pane.tabs.places:
+            self.record(f"Already open: {place.title}")
+            return
+        tabs = pane.tabs.adding_behind(place)
+        self._keep_tabs(pane, tabs)
+        pane.move_tab(tabs)
+        self._show_menu_bar()
+        self.record(f"New tab behind this one: {place.title}")
+
+    def action_open_opposite(self) -> None:
+        """Open the folder at the cursor in the other pane. The keyboard stays in this one."""
+        if not (folder := self._folder_at_cursor()):
+            return
+        if not self.arrangement.dual:
+            self.arrangement = replace(self.arrangement, dual=True)
+            self._show_arrangement()
+        other, place = self.panes[1 - self._active], Place(folder=folder)
+        repeats = self.settings.unique_folders and place in other.tabs.places
+        self._show_tabs(other, other.tabs.opening(place) if repeats else other.tabs.adding_last(place))
+        self.record(f"Opened {_home(folder)} in the other pane")
 
     @work
     async def _open_file(self, path: Path) -> None:
@@ -1101,10 +1136,16 @@ class DevFilesApp(App[None]):
             changes = self._undo.pop()
             outcome = await asyncio.to_thread(self._operations.undo, changes, self._progress)
             left = [change for change in changes if change not in outcome.changes]
-            if left:
-                self._undo.append(left)
             for problem in outcome.problems:
                 self.record(f"Can't undo {problem}")
+            if left and changes is self._stuck and outcome.problems and not outcome.changes:
+                self._stuck = None
+                self.record("Skipped it. Undo now goes on with the change before it")
+            elif left:
+                self._undo.append(left)
+                self._stuck = left if outcome.problems else None
+                if outcome.problems:
+                    self.record("Undo again to retry, or to skip it if it still can't be undone")
             if outcome.changes:
                 names = [change.before or change.after for change in outcome.changes]
                 kind = {"copy": "copying", "move": "moving", "trash": "deleting", "create": "creating"}[

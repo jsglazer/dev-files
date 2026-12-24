@@ -1006,3 +1006,53 @@ def test_two_copies_of_devfiles_keep_each_others_favorites(tmp_path):
     first.update_library(lambda library: library.adding_favorites([Path("/a")]))
     second.update_library(lambda library: library.adding_favorites([Path("/b")]))
     assert first.library().favorites == (Path("/a"), Path("/b"))
+
+
+async def test_open_behind_and_in_the_other_pane(make, places):
+    left, _ = places
+    app = make()
+
+    def names(index):
+        return [place.folder.name for place in app.panes[index].tabs.places]
+
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "shift+super+down")
+        assert names(0) == ["left", "sub"] and app.pane.place.folder == left
+        await press(app, pilot, "shift+super+down")
+        assert names(0) == ["left", "sub"] and last(app).endswith("Already open: sub")
+        await press(app, pilot, "shift+super+up")
+        assert names(1) == ["right", "sub"] and app.panes[1].place.folder == left / "sub"
+        assert app.pane is app.panes[0] and app.pane.place.folder == left
+        # A file opens in neither, and a hidden pane appears.
+        await press(app, pilot, "down", "shift+super+up")
+        assert last(app).endswith("Choose a folder first")
+        await press(app, pilot, "up", "f25", "shift+super+up")
+        assert app.arrangement.dual and app.panes[1].place.folder == left / "sub"
+
+
+async def test_a_clicked_button_lights_up(make, places):
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        bar = app.query_one(MenuBar)
+        await pilot.click(MenuBar, offset=(2, 0))
+        assert bar.lit == ""
+        await press(app, pilot, "super+o")
+        await pilot.click(MenuBar, offset=(2, 0))
+        assert bar.lit == "back"
+        await pilot.pause(0.3)
+        assert bar.lit == ""
+
+
+async def test_a_change_that_cannot_be_undone_can_be_skipped(make, places):
+    left, _ = places
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "alt+super+n", "o", "enter", "alt+super+n", "p", "enter")
+        (left / "p.txt").unlink()
+        await press(app, pilot, "super+u")
+        assert (left / "o.txt").exists()
+        await press(app, pilot, "super+u", "super+u")
+        assert not (left / "o.txt").exists()

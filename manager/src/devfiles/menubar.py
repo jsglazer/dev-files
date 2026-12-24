@@ -20,6 +20,10 @@ BUTTONS = {
 }
 
 
+# Seconds that a clicked button stays lit.
+FLASH = 0.15
+
+
 class MenuBar(Widget):
     @dataclass
     class Chosen(Message):
@@ -28,6 +32,7 @@ class MenuBar(Widget):
     def __init__(self) -> None:
         super().__init__(id="menu-bar")
         self.usable: AbstractSet[str] = frozenset()
+        self.lit = ""
 
     def show(self, usable: AbstractSet[str]) -> None:
         """Say which buttons do something now."""
@@ -41,7 +46,9 @@ class MenuBar(Widget):
                 f" {text} ",
                 self.rich_style
                 + Style(
-                    color=colors["fg" if action in self.usable else "muted"], dim=action not in self.usable
+                    color=colors["fg" if action in self.usable or action == self.lit else "muted"],
+                    bgcolor=colors["accent-soft"] if action == self.lit else None,
+                    dim=action not in self.usable and action != self.lit,
                 ),
             )
             for action, text in BUTTONS.items()
@@ -53,5 +60,17 @@ class MenuBar(Widget):
         for action, text in BUTTONS.items():
             left += cell_len(text) + 2
             if event.x < left:
+                if action in self.usable:
+                    self._flash(action)
                 self.post_message(self.Chosen(action))
                 return
+
+    def _flash(self, action: str) -> None:
+        self.lit = action
+        self.refresh()
+        self.set_timer(FLASH, lambda: self._end_flash(action))
+
+    def _end_flash(self, action: str) -> None:
+        if self.lit == action:
+            self.lit = ""
+            self.refresh()

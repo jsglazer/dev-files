@@ -30,6 +30,8 @@ enum MainMenu {
             key("Enclosing Folder", .goUp, up),
             key("Open Selected", .open, down),
             alsoKey(.open, "\r"),
+            key("Open in Tab Behind", .openBehind, down, [.command, .shift]),
+            key("Open in Other Pane", .openOpposite, up, [.command, .shift]),
             key("Go to Folder…", .goToFolder, "g", [.command, .shift]),
             .separator(),
             key("Previous Tab", .previousTab, "["),

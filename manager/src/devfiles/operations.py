@@ -61,6 +61,8 @@ class Change:
     after: Path
     # Where the item that was replaced is in the Trash.
     replaced: Path | None = None
+    # What a copy or new item looked like, so that undoing it can't take something else that has its name now.
+    made: os.stat_result | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -113,11 +115,11 @@ class Operations:
 
     def create_folder(self, path: Path) -> Change:
         path.mkdir()
-        return Change("create", None, path)
+        return Change("create", None, path, made=path.lstat())
 
     def create_file(self, path: Path) -> Change:
         path.touch(exist_ok=False)
-        return Change("create", None, path)
+        return Change("create", None, path, made=path.lstat())
 
     def download(self, paths: Iterable[Path], progress: Progress) -> Outcome:
         """Read online-only files, which makes macOS download them. Nothing is changed."""
@@ -134,6 +136,8 @@ class Operations:
 
         def one(change: Change, progress: Progress) -> Change:
             if change.kind in {"copy", "create"}:
+                if change.made and _is_another(change.made, change.after.lstat()):
+                    raise OSError(errno.ESTALE, "another item has its name now", str(change.after))
                 self._system.trash(change.after)
             elif change.before is not None:
                 self._relocate(change.after, change.before, progress)
@@ -179,7 +183,8 @@ class Operations:
         partial = self._partial(step.target.parent)
         try:
             self._copy_tree(step.source, partial, progress)
-            return Change("copy", step.source, step.target, self._place_copy(partial, step))
+            made = partial.lstat()
+            return Change("copy", step.source, step.target, self._place_copy(partial, step), made)
         except BaseException:
             self._discard(partial)
             raise
@@ -355,6 +360,15 @@ def _same_item(first: Path, second: Path) -> bool:
         return os.path.samestat(first.lstat(), second.lstat())
     except OSError:
         return False
+
+
+def _is_another(made: os.stat_result, now: os.stat_result) -> bool:
+    """Whether an item isn't the one that was made. Moving it to another disk and back gives it a new number, but not a
+    new date or size."""
+    same_content = made.st_size == now.st_size and abs(made.st_mtime - now.st_mtime) < 2
+    return made.st_ino != now.st_ino and not (
+        stat.S_IFMT(made.st_mode) == stat.S_IFMT(now.st_mode) and same_content
+    )
 
 
 def _cloud_root(path: Path) -> Path | None:

@@ -450,3 +450,23 @@ def test_new_file_never_overwrites(tmp_path, operations):
     with pytest.raises(FileExistsError):
         operations.create_file(tmp_path / "a")
     assert (tmp_path / "a").read_text() == "a"
+
+
+def test_undo_leaves_an_item_that_took_the_name_of_a_copy(operations, folders):
+    left, right = folders
+    (left / "a.txt").write_text("a")
+    copied = operations.copy([Step(left / "a.txt", right / "a.txt")], Progress())
+    (right / "a.txt").rename(right / "kept.txt")
+    (right / "a.txt").write_text("something else")
+    undone = operations.undo(copied.changes, Progress())
+    assert undone.problems and not undone.changes
+    assert (right / "a.txt").read_text() == "something else"
+
+
+def test_undo_a_copy_that_was_edited_in_place(operations, folders):
+    left, right = folders
+    (left / "a.txt").write_text("a")
+    copied = operations.copy([Step(left / "a.txt", right / "a.txt")], Progress())
+    (right / "a.txt").write_text("edited")
+    assert not operations.undo(copied.changes, Progress()).problems
+    assert not (right / "a.txt").exists()

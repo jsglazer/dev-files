@@ -27,6 +27,22 @@ COMMANDS = [
         "File",
     ),
     Command(
+        "open_behind",
+        "shift+super+down",
+        "⇧⌘↓",
+        "Open the folder in a tab behind this one",
+        "Opens the folder at the cursor in a new tab to the right of the current one, which stays in front.",
+        "Tabs",
+    ),
+    Command(
+        "open_opposite",
+        "shift+super+up",
+        "⇧⌘↑",
+        "Open the folder in the other pane",
+        "Opens the folder at the cursor in the last tab of the other pane, and shows that pane if it is hidden.",
+        "Tabs",
+    ),
+    Command(
         "go_up",
         "ctrl+up,super+up",
         "⌃↑ ⌘↑",
