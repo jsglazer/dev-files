@@ -6,7 +6,7 @@ DevFiles is a [Textual](https://textual.textualize.io) app inside a small native
 
 ## Keys
 
-Type the start of a name to jump to it. Commands work on the selected items, or on the one at the cursor. They are also in the menus, and `⌘P` or `F1` lists them all. In that list you can search by name or keys (`⇧⌘C` or `shift cmd c`) and click a column label to sort. The first column says what a command is for, such as Edit, View, Favs or Paths. A click shows what a command does; `return` or a double click runs it.
+Type the start of a name to jump to it. Commands work on the selected items, or on the one at the cursor. They are also in the menus, and `⌘P` or `F1` lists them all. In that list you can search by name or keys (`⇧⌘C` or `shift cmd c`) and click a column label to sort. The first column says what a command is for, such as Edit, View, Favs or Paths. A click shows what a command does; `return` or a double click runs it. As you search, the command that fits best is highlighted.
 
 | Key | Does |
 |---|---|
@@ -27,6 +27,7 @@ Type the start of a name to jump to it. Commands work on the selected items, or 
 | `⌘U` `⌘Z` | Undo the last copy, move, rename, new item or Trash |
 | `⌘R` | Refresh |
 | `return` `⇧⌘R` | Rename |
+| `⌘D` | Duplicate in the same folder, as `a 2.txt` |
 | `⌘N` `⌥⌘N` | New folder, new file |
 | `⇧⌘C` | Copy the path as `~/big folder/a.txt` |
 | `⇧⌘H` | Copy the path as `$HOME/big folder/a.txt` |

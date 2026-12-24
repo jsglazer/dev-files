@@ -51,8 +51,8 @@ public enum Report: Equatable, Sendable {
 /// Keys that the menus and the mouse send to the file manager. `protocol/keys.json` lists the same ones, and the
 /// tests on both sides check against it.
 public enum ManagerKey: String, CaseIterable, Sendable {
-    case goUp, back, forward, open, openBehind, openOpposite, goToFolder, quit
-    case newTab, closeTab, previousTab, nextTab, moveTabLeft, moveTabRight, newFolder, newFile, rename, move, copy
+    case goUp, back, forward, open, openWithReturn, openBehind, openOpposite, goToFolder, quit
+    case newTab, closeTab, previousTab, nextTab, moveTabLeft, moveTabRight, newFolder, newFile, rename, duplicate, move, copy
     case trash, delete, undo, refresh, selectAll, toggleMark, filter, find, findEverywhere
     case copyPath, copyHomePath, copyShellPath, copyName, quickLook, download, updateView, saveView
     case showViews, addFavorite, sidebar, hiddenFiles, commands, dualPane, splitDirection, reveal, columns
@@ -67,6 +67,7 @@ public enum ManagerKey: String, CaseIterable, Sendable {
     private static let codes: [ManagerKey: String] = [
         .goUp: "1;9A",
         .open: "1;9B",
+        .openWithReturn: "13;9u",
         .openBehind: "1;10B",
         .openOpposite: "1;10A",
         .move: "1;9D",
@@ -82,6 +83,7 @@ public enum ManagerKey: String, CaseIterable, Sendable {
         .back: letter("[", 11),
         .forward: letter("]", 11),
         .newFolder: letter("n"),
+        .duplicate: letter("d"),
         .undo: letter("u"),
         .refresh: letter("r"),
         .selectAll: letter("a"),

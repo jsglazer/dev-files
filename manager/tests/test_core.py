@@ -8,7 +8,7 @@ import pytest
 import devfiles
 from devfiles import scan
 from devfiles.core import tags, theme
-from devfiles.core.commands import has_keys
+from devfiles.core.commands import COMMANDS, best, has_keys, matching
 from devfiles.core.entries import (
     COLUMNS,
     Entry,
@@ -426,3 +426,13 @@ def test_history():
     for _ in range(150):
         history = history.leaving(A)
     assert len(history.earlier) == 100
+
+
+@pytest.mark.parametrize("command", COMMANDS, ids=lambda command: command.action)
+def test_a_typed_name_or_shortcut_finds_its_command(command):
+    found = matching(COMMANDS, command.label, "")
+    assert found[best(found, command.label, "")] is command
+    for keys in command.written.split():
+        if keys != "menu":
+            found = matching(COMMANDS, "", keys)
+            assert found[best(found, "", keys)] is command

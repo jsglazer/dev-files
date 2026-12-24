@@ -844,6 +844,44 @@ async def test_the_list_of_commands(make):
         assert app.pane._field.display
 
 
+async def test_return_runs_the_chosen_command(make, places):
+    _, right = places
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        # "Open, a folder in a new tab" has these words too.
+        await press(app, pilot, "super+p", *"new", "space", *"folder", "enter")
+        assert isinstance(app.screen, PromptDialog)
+        await press(app, pilot, "escape")
+        # With ⌘ still down from ⌘P.
+        await press(app, pilot, "super+p", *"refresh", "super+enter")
+        assert len(app.screen_stack) == 1 and last(app).endswith(" Refreshed")
+        # From the filter, where the command's own keys edit the text.
+        await press(app, pilot, "shift+super+f", "c", "alt+super+right")
+        assert not list(right.iterdir())
+        await press(app, pilot, "super+p", *"copy", "space", *"to", "enter")
+        assert [path.name for path in right.iterdir()] == ["c.txt"]
+
+
+async def test_duplicate(make, places):
+    left, right = places
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "super+d")
+        assert (left / "sub 2/inner.txt").read_text() == "inner"
+        assert app.pane.files.current.name == "sub 2" and last(app).endswith("Duplicated “sub”")
+        await press(app, pilot, "super+u")
+        assert listed(app) == ["sub", "a.txt", "b.txt", "c.txt"]
+        # Items in different folders stay in their own.
+        await press(app, pilot, "home", "right", "down", "shift+down", "super+d")
+        assert (left / "sub/inner 2.txt").read_text() == "inner"
+        assert (left / "a 2.txt").read_text() == "a.txt"
+        assert not list(right.iterdir())
+        await press(app, pilot, "shift+tab", "super+d")
+        assert last(app).endswith("Select something to duplicate")
+
+
 async def test_back_forward_and_moving_tabs(make, places):
     left, right = places
     app = make()

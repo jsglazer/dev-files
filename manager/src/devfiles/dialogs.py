@@ -12,7 +12,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from .core.commands import Command, matching
+from .core.commands import Command, best, matching
 from .core.entries import display
 
 
@@ -186,6 +186,8 @@ class CommandsDialog(ModalScreen[str | None]):
         Binding("escape", "dismiss(None)", show=False),
         Binding("up", "move(-1)", show=False),
         Binding("down", "move(1)", show=False),
+        # ⌘ may still be down from ⌘P.
+        Binding("super+enter", "run", show=False),
     ]
     FUNCTION_WIDTH = 10
     KEYS_WIDTH = 20
@@ -217,7 +219,7 @@ class CommandsDialog(ModalScreen[str | None]):
         self._show()
 
     def _show(self) -> None:
-        """List the commands that fit both boxes, with the first one highlighted."""
+        """List the commands that fit both boxes, with the one that fits best highlighted."""
         listed = self.query_one(CommandList)
         label, written = (self.query_one(f"#{name}-search", Input).value for name in ("label", "written"))
         found = matching(self._commands, label, written)
@@ -228,7 +230,7 @@ class CommandsDialog(ModalScreen[str | None]):
             self.query_one(f"#{name}", Static).update(title + arrow)
         listed.clear_options()
         listed.add_options(Option(Content(self._row(command)), id=command.action) for command in found)
-        listed.highlighted = 0 if found else None
+        listed.highlighted = best(found, label, written) if found else None
         self._describe()
 
     def _row(self, command: Command) -> str:
@@ -252,6 +254,9 @@ class CommandsDialog(ModalScreen[str | None]):
         self._show()
 
     def on_input_submitted(self) -> None:
+        self.action_run()
+
+    def action_run(self) -> None:
         self.query_one(CommandList).action_select()
 
     def action_move(self, step: int) -> None:

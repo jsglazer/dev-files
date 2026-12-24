@@ -72,6 +72,20 @@ def _folded(name: str) -> str:
     return unicodedata.normalize("NFD", name).casefold()
 
 
+def plan_duplicates(
+    sources: Iterable[Path], exists: Callable[[Path], bool], is_folder: Callable[[Path], bool]
+) -> list[Step]:
+    """The steps that copy each item inside the folder it is in, under a free name."""
+    folders: dict[Path, list[Path]] = {}
+    for source in sources:
+        folders.setdefault(source.parent, []).append(source)
+    steps: list[Step] = []
+    for folder, items in folders.items():
+        # Nothing is in the way of a free name, so there is nothing to ask.
+        steps += plan(items, folder, False, exists, is_folder, ask=lambda *_: None) or []
+    return steps
+
+
 def plan(
     sources: Iterable[Path],
     destination: Path,

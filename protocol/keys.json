@@ -2,6 +2,7 @@
   "keys": {
     "goUp": {"bytes": "\u001b[1;9A", "key": "super+up"},
     "open": {"bytes": "\u001b[1;9B", "key": "super+down"},
+    "openWithReturn": {"bytes": "\u001b[13;9u", "key": "super+enter"},
     "openBehind": {"bytes": "\u001b[1;10B", "key": "shift+super+down"},
     "openOpposite": {"bytes": "\u001b[1;10A", "key": "shift+super+up"},
     "goToFolder": {"bytes": "\u001b[103;10u", "key": "shift+super+g"},
@@ -17,6 +18,7 @@
     "newFolder": {"bytes": "\u001b[110;9u", "key": "super+n"},
     "newFile": {"bytes": "\u001b[110;11u", "key": "alt+super+n"},
     "rename": {"bytes": "\u001b[114;10u", "key": "shift+super+r"},
+    "duplicate": {"bytes": "\u001b[100;9u", "key": "super+d"},
     "move": {"bytes": "\u001b[1;9D", "key": "super+left"},
     "copy": {"bytes": "\u001b[1;11D", "key": "alt+super+left"},
     "trash": {"bytes": "\u001b[57393;1u", "key": "f30"},

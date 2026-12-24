@@ -186,6 +186,14 @@ COMMANDS = [
         "Renames the item at the cursor, or the View that is chosen in the sidebar.",
         "Edit",
     ),
+    Command(
+        "duplicate",
+        "super+d",
+        "⌘D",
+        "Duplicate",
+        "Copies the selected items in the folder they are in, under a free name such as “a 2.txt”.",
+        "Edit",
+    ),
     Command("new_folder", "super+n", "⌘N", "New folder", "Creates a folder in the open folder.", "Edit"),
     Command(
         "new_file", "alt+super+n", "⌥⌘N", "New file", "Creates an empty file in the open folder.", "Edit"
@@ -391,10 +399,40 @@ def matching(commands: list[Command], label: str, keys: str) -> list[Command]:
     ]
 
 
+def best(commands: list[Command], label: str, keys: str) -> int:
+    """Which of the matching commands is meant: "new folder" is that one, not "Open, a folder in a new tab"."""
+    text = " ".join(label.casefold().split())
+
+    def fit(command: Command) -> tuple[bool, bool, bool]:
+        name = command.label.casefold()
+        return name == text, bool(text) and name.startswith(text), _is_shortcut(command.written, keys)
+
+    # The first one, if several fit equally well.
+    return max(range(len(commands)), key=lambda index: fit(commands[index]))
+
+
 def has_keys(written: str, query: str) -> bool:
     """Whether one of the shortcuts has every key asked for, as symbols or words: "⇧⌘C" or "shift cmd c"."""
-    wanted = re.findall(rf"[{''.join(_NAMES)}]|[^\s+{''.join(_NAMES)}-]+", query.casefold())
+    wanted = _keys(query)
     return any(all(_has_key(shortcut, key) for key in wanted) for shortcut in written.split())
+
+
+def _is_shortcut(written: str, query: str) -> bool:
+    """Whether one of the shortcuts has the keys asked for and no others."""
+    wanted = _keys(query)
+    for shortcut in written.split():
+        main = shortcut.lstrip("⇧⌃⌥⌘")
+        if (
+            len(wanted) == len(shortcut) - len(main) + 1
+            and all(_has_key(shortcut, key) for key in wanted)
+            and any(key in wanted for key in (main.casefold(), *_NAMES.get(main, ())))
+        ):
+            return True
+    return False
+
+
+def _keys(query: str) -> list[str]:
+    return re.findall(rf"[{''.join(_NAMES)}]|[^\s+{''.join(_NAMES)}-]+", query.casefold())
 
 
 def _has_key(shortcut: str, key: str) -> bool:

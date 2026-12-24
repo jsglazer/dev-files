@@ -30,7 +30,7 @@ from .core.entries import (
     short,
     size_text,
 )
-from .core.plan import Answer, PlanError, Step, check_name, plan, same_name
+from .core.plan import Answer, PlanError, Step, check_name, plan, plan_duplicates, same_name
 from .core.views import Arrangement, History, NameTaken, PaneTabs, Place
 from .dialogs import Choice, ChoiceDialog, CommandsDialog, ListDialog, PromptDialog, Switch, SwitchesDialog
 from .filelist import FileList, Header
@@ -390,7 +390,7 @@ class DevFilesApp(App[None]):
         if len(self.screen_stack) > 1 and action in _APP_ACTIONS - always:
             return False
         # In the filter these keys belong to the text, so they must not change files.
-        if isinstance(self.focused, Input) and action in {"copy", "move", "trash", "delete"}:
+        if isinstance(self.focused, Input) and action in _TEXT_KEYS:
             return False
         return super().check_action(action, parameters)
 
@@ -877,8 +877,12 @@ class DevFilesApp(App[None]):
     @work
     async def action_commands(self) -> None:
         action = await self.push_screen_wait(CommandsDialog(COMMANDS))
-        if action:
-            await self.run_action(action)
+        if not action:
+            return
+        if isinstance(self.focused, Input) and action in _TEXT_KEYS:
+            # Choosing a command by name isn't editing the filter.
+            self.screen.set_focus(self.pane.files)
+        await self.run_action(action)
 
     # ---------- File operations ----------
 
@@ -977,6 +981,26 @@ class DevFilesApp(App[None]):
         self._finish(
             outcome, "Moved" if moving else "Copied", [step.source for step in steps], f" to {_home(folder)}"
         )
+
+    def action_duplicate(self) -> None:
+        """Copy the selected items beside themselves. The cursor goes to the first copy."""
+        sources = self._chosen()
+        if not sources:
+            self.record("Select something to duplicate")
+            return
+
+        async def run() -> None:
+            steps = await asyncio.to_thread(
+                plan_duplicates,
+                sources,
+                exists=os.path.lexists,
+                is_folder=lambda path: path.is_dir() and not path.is_symlink(),
+            )
+            outcome = await asyncio.to_thread(self._operations.copy, steps, self._progress)
+            first = outcome.changes[0].after if outcome.changes else None
+            self._finish(outcome, "Duplicated", sources, "", select=first)
+
+        self._start(run)
 
     def _ask_from_thread(self, count: int) -> Callable[[Path, Path], Answer | None]:
         """Asks about name conflicts from an operation's thread, which waits for the answer."""
@@ -1203,7 +1227,13 @@ class DevFilesApp(App[None]):
         self._report()
 
     def _finish(
-        self, outcome: Outcome, verb: str, asked: list[Path], ending: str, can_undo: bool = True
+        self,
+        outcome: Outcome,
+        verb: str,
+        asked: list[Path],
+        ending: str,
+        can_undo: bool = True,
+        select: Path | None = None,
     ) -> None:
         if outcome.changes:
             if can_undo:
@@ -1217,7 +1247,7 @@ class DevFilesApp(App[None]):
             self.record(f"Stopped after {len(outcome.changes)} of {len(asked)} items")
         for pane in self.panes:
             pane.files.marked -= {change.before for change in outcome.changes if change.before}
-        self._refresh_panes()
+        self._refresh_panes(select)
 
     # ---------- One change at a time ----------
 
@@ -1340,6 +1370,9 @@ _APP_ACTIONS = {action.partition("(")[0] for action, *_ in COMMANDS} | {
     "choose",
     "escape",
 }
+
+# Their keys edit text while the filter has the keyboard.
+_TEXT_KEYS = {"copy", "move", "trash", "delete"}
 
 
 def _check_view_name(name: str) -> str:
