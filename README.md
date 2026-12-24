@@ -1,5 +1,7 @@
 # DevFiles
 
+[![GitHub release](https://img.shields.io/github/v/release/jsglazer/dev-files?logo=github)](https://github.com/jsglazer/dev-files/releases) [![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/jsglazer/dev-files/blob/main/LICENSE) [![Made with Claude](https://img.shields.io/badge/Made_with-Claude-D97756?logo=anthropic)](https://claude.ai) [![CI](https://github.com/jsglazer/dev-files/actions/workflows/ci.yml/badge.svg)](https://github.com/jsglazer/dev-files/actions/workflows/ci.yml) [![CodeQL](https://github.com/jsglazer/dev-files/actions/workflows/codeql.yml/badge.svg)](https://github.com/jsglazer/dev-files/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jsglazer/dev-files/badge)](https://securityscorecards.dev/viewer/?uri=github.com/jsglazer/dev-files)
+
 A keyboard-first file manager for the Mac, with one or two panes, tabs and saved Views.
 
 DevFiles is a [Textual](https://textual.textualize.io) app inside a small native Mac window. The app carries its own Python, so nothing else needs to be installed. The same file manager also runs in any terminal.
