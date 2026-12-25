@@ -13,6 +13,7 @@ from time import monotonic
 from . import macos
 from .core import tags
 from .core.entries import Entry, Tag, folded
+from .core.plan import same_name
 
 SEARCH_LIMIT = 2000
 READERS = 4
@@ -27,6 +28,24 @@ def folder(path: Path, cloud: Path | None = None) -> list[Entry]:
     marked = cloud is not None and _in_dropbox(path, cloud)
     with os.scandir(path) as items:
         return [entry for item in items if (entry := read(Path(item.path), marked))]
+
+
+def locate(path: Path) -> tuple[Path, Path | None]:
+    """The folder to open to show an item, and the item to point at in it. A folder is shown by opening it."""
+    if ".." in path.parts:
+        path = path.resolve()
+    path.lstat()
+    item = read(path)
+    if item and item.is_folder:
+        return path, None
+    try:
+        names = os.listdir(path.parent)
+    except OSError:
+        return path.parent, path
+    if path.name not in names:
+        # The disk may write the name with other capitals or another form of its accents.
+        path = path.with_name(next((name for name in names if same_name(name, path.name)), path.name))
+    return path.parent, path
 
 
 def tagged(name: str, cloud: Path | None = None) -> list[Entry]:

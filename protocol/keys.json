@@ -59,5 +59,6 @@
   ],
   "quickLook": {"title": "DEVFILES;quicklook;/a/b%3Bc.txt;/d%20e", "paths": ["/a/b;c.txt", "/d e"]},
   "chooseFolder": {"title": "DEVFILES;choosefolder;/a%20%C3%A9", "path": "/a é"},
-  "goTo": {"text": "DEVFILES;goto;/a/b%3Bc%20%C3%A9", "path": "/a/b;c é"}
+  "goTo": {"text": "DEVFILES;goto;/a/b%3Bc%20%C3%A9", "path": "/a/b;c é"},
+  "show": {"text": "DEVFILES;show;/a/b%3Bc%20%C3%A9.txt", "path": "/a/b;c é.txt"}
 }

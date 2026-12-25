@@ -542,6 +542,58 @@ class DevFilesApp(App[None]):
         if folder and len(self.screen_stack) == 1:
             self._go_to(folder)
 
+    async def on_event(self, event: events.Event) -> None:
+        # Links are taken here, before a dialog or the filter gets them as text.
+        if isinstance(event, events.Paste) and (path := host.linked_item(event.text)):
+            self._show_linked(path)
+        else:
+            await super().on_event(event)
+
+    @work(exclusive=True, group="link")
+    async def _show_linked(self, path: Path) -> None:
+        """Show what a link names: a folder, or a file in its folder. A newer link replaces one that is waiting."""
+        await self._until_free()
+        try:
+            folder, item = await asyncio.to_thread(scan.locate, path)
+        except FileNotFoundError:
+            self.record(f"Can't show {_home(path)}: it doesn't exist")
+            return
+        except OSError as error:
+            self.record(f"Can't show {_home(path)}: {describe(error)}")
+            return
+        await self._until_free()
+        self._point_at(folder, item)
+
+    async def _until_free(self) -> None:
+        """Wait until no dialog is open and nothing is being dragged, since both are about the files on the screen."""
+
+        def is_busy() -> bool:
+            return len(self.screen_stack) > 1 or any(pane.files.drag_paths for pane in self.panes)
+
+        while is_busy():
+            while is_busy():
+                await asyncio.sleep(0.1)
+            # The command that was chosen runs, or asks something else, before this goes on.
+            await asyncio.sleep(0.2)
+
+    def _point_at(self, folder: Path, item: Path | None) -> None:
+        """Show the tab that has a folder, or open it in a new one, and put the cursor on an item in it."""
+        place = Place(folder=folder)
+        showing = [self.pane, self.other] if self.other else [self.pane]
+        pane = next((pane for pane in showing if place in pane.tabs.places), self.pane)
+        self._active = self.panes.index(pane)
+        if not pane.searching:
+            # A filter could leave the item out.
+            pane.clear_filter()
+        pane.files.clear_marks()
+        self._show_tabs(pane, pane.tabs.opening(place), item)
+        self._mark_active()
+        pane.files.focus()
+        if item and item.name.startswith(".") and not self.settings.hidden_files:
+            self.record(f"Opened {_home(folder)}. “{item.name}” is hidden: ⌘. shows hidden files")
+        else:
+            self.record(f"Showing {_home(item or folder)}")
+
     def _go_to(self, folder: Path) -> None:
         self._open_folder(folder)
         self.pane.files.focus()

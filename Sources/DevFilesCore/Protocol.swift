@@ -124,16 +124,38 @@ public enum ManagerKey: String, CaseIterable, Sendable {
     }
 }
 
-/// The answer to `Report.chooseFolder`, sent as pasted text.
-public enum FolderAnswer {
-    public static func text(path: String) -> String {
+/// A path for the file manager, sent as pasted text.
+public enum PathMessage: String, Sendable {
+    /// The answer to `Report.chooseFolder`.
+    case goToFolder = "goto"
+    /// The file or folder in a `ShowLink`.
+    case show
+
+    public func text(path: String) -> String {
         // Escaping everything unusual keeps control characters out of the terminal.
         let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/")
-        return "DEVFILES;goto;\(path.addingPercentEncoding(withAllowedCharacters: plain) ?? "")"
+        return "DEVFILES;\(rawValue);\(path.addingPercentEncoding(withAllowedCharacters: plain) ?? "")"
     }
 
-    public static func bytes(path: String) -> [UInt8] {
+    public func bytes(path: String) -> [UInt8] {
         Array("\u{1B}[200~\(text(path: path))\u{1B}[201~".utf8)
+    }
+}
+
+/// `devfiles://show?file=<absolute path, percent-encoded>`, the only link that DevFiles accepts. Any app or web page can
+/// send one, so it must never do more than show where something is.
+public enum ShowLink {
+    /// The longest path that macOS accepts, in bytes.
+    private static let longestPath = 1024
+
+    /// The path in a link, or nil for any other link.
+    public static func path(in link: URL) -> String? {
+        guard let parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "devfiles", parts.host?.lowercased() == "show", ["", "/"].contains(parts.path),
+              let items = parts.queryItems, items.count == 1, items[0].name == "file",
+              let path = items[0].value, path.hasPrefix("/"), !path.contains("\0"), path.utf8.count < longestPath
+        else { return nil }
+        return path
     }
 }
 

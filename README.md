@@ -85,6 +85,14 @@ The left side lists what DevFiles has done. The right side shows the selection, 
 
 Drag items to the other pane, a folder, a tab or a favorite to move them. Hold `⌘` to copy instead, and `⌘`-click to select several. A terminal doesn't report `⌘` with the mouse, so use control or option there. Click a column title to sort. Dragging to or from other apps isn't supported.
 
+## Links from other apps
+
+`devfiles://show?file=<full path, percent-encoded>` shows a file in its folder, with the cursor on it. It goes to the tab that has the folder, or opens a new one, and brings the window to the front. A link to a folder opens that folder. If a dialog is open, the link waits until you close it, and only the newest one waits. A link never opens, runs, moves or changes a file, and DevFiles ignores every other kind.
+
+```sh
+open 'devfiles://show?file=/Users/me/Documents/My%20file.pdf'
+```
+
 ## Your files are safe
 
 - Nothing is overwritten without asking. An item you replace goes to the Trash.

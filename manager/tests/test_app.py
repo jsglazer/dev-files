@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from rich.color import Color
@@ -687,6 +688,97 @@ async def test_go_to_folder(make, places, monkeypatch):
         assert app.pane.place.folder == places[0] / "sub"
 
 
+async def follow(app, pilot, path):
+    """Send what the Mac app sends for a link."""
+    app.post_message(events.Paste(f"DEVFILES;show;{quote(str(path))}"))
+    await pilot.pause()
+    for _ in range(300):
+        if not any(worker.group == "link" and not worker.is_finished for worker in app.workers):
+            break
+        await asyncio.sleep(0.01)
+    await settle(app, pilot)
+
+
+async def test_link_shows_a_file(make, places, system, monkeypatch):
+    left, right = places
+    (right / "r.txt").write_text("r")
+    monkeypatch.setenv("DEVFILES_HOST", "1")
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        # In a new tab, and then in the tab that has the folder.
+        await follow(app, pilot, left / "sub/inner.txt")
+        assert [place.folder for place in app.pane.tabs.places] == [left, left / "sub"]
+        assert app.pane.files.current.name == "inner.txt"
+        assert last(app).endswith("sub/inner.txt")
+        await follow(app, pilot, left / "sub/../C.TXT")
+        assert len(app.pane.tabs.places) == 2 and app.pane.tabs.active == 0
+        assert app.pane.files.current.name == "c.txt"
+        # The other pane has this one.
+        await follow(app, pilot, right / "r.txt")
+        assert app.pane is app.panes[1] and app.pane.files.has_focus
+        assert app.pane.files.current.name == "r.txt" and len(app.pane.tabs.places) == 1
+        assert system.opened == []
+
+
+async def test_link_shows_a_folder_or_says_what_is_wrong(make, places, monkeypatch):
+    left, _ = places
+    (left / ".secret").write_text("")
+    monkeypatch.setenv("DEVFILES_HOST", "1")
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        before = app.arrangement
+        for missing in ("gone.txt", "gone/a.txt", "a.txt/b", "x" * 300):
+            await follow(app, pilot, left / missing)
+            assert "Can't show" in last(app)
+            assert app.arrangement == before and app.pane.files.cursor == 0
+        await follow(app, pilot, left / ".secret")
+        assert "is hidden" in last(app) and app.arrangement == before
+        await follow(app, pilot, left / "sub")
+        assert app.pane.place.folder == left / "sub" and len(app.pane.tabs.places) == 2
+
+
+async def test_link_clears_a_filter_search_and_selection(make, places, monkeypatch):
+    left, _ = places
+    monkeypatch.setenv("DEVFILES_HOST", "1")
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        for key in ("shift+super+f", "super+f"):
+            await press(app, pilot, key, "a")
+            assert "b.txt" not in listed(app)
+            await follow(app, pilot, left / "b.txt")
+            assert listed(app) == ["sub", "a.txt", "b.txt", "c.txt"], key
+            assert app.pane.files.current.name == "b.txt" and app.pane.files.has_focus
+        await press(app, pilot, "super+a")
+        await follow(app, pilot, left / "c.txt")
+        assert [entry.name for entry in app.pane.files.chosen] == ["c.txt"]
+
+
+async def test_link_waits_for_a_dialog(make, places, monkeypatch):
+    left, _ = places
+    monkeypatch.setenv("DEVFILES_HOST", "1")
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "down", "enter")
+        assert isinstance(app.screen, PromptDialog)
+        text = app.screen.query_one("Input").value
+        for name in ("b.txt", "c.txt"):
+            app.post_message(events.Paste(f"DEVFILES;show;{quote(str(left / name))}"))
+        await asyncio.sleep(0.4)
+        await settle(app, pilot)
+        assert app.screen.query_one("Input").value == text
+        assert app.pane.files.current.name == "a.txt"
+        await press(app, pilot, "escape")
+        await asyncio.sleep(0.5)
+        await settle(app, pilot)
+        # The newest one.
+        assert app.pane.files.current.name == "c.txt"
+        assert sorted(path.name for path in left.iterdir()) == ["a.txt", "b.txt", "c.txt", "sub"]
+
+
 async def test_folders_open_once_in_a_pane(make, places):
     left, right = places
     app = make()
@@ -1016,6 +1108,13 @@ def test_titles_match_the_protocol(monkeypatch):
     assert host.chosen_folder(go["text"]) == Path(go["path"])
     assert host.chosen_folder("DEVFILES;goto;relative") is None
     assert host.chosen_folder("/a") is None
+    show = PROTOCOL["show"]
+    assert host.linked_item(show["text"]) == Path(show["path"])
+    assert host.linked_item("DEVFILES;show;//a") == Path("/a")
+    for text in ("DEVFILES;show;relative", "DEVFILES;show;/a%00", go["text"], "/a"):
+        assert host.linked_item(text) is None
+    monkeypatch.delenv("DEVFILES_HOST")
+    assert host.linked_item(show["text"]) is None
 
 
 def test_every_command_has_an_action_and_keys_are_unique():

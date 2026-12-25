@@ -7,6 +7,9 @@ The app sends keys, listed in protocol/keys.json. DevFiles answers through the w
 ``DEVFILES;choosefolder;<percent-encoded path>`` asks the app to show the Mac's dialog for choosing a folder, starting in
 that one. The app answers by pasting ``DEVFILES;goto;<percent-encoded path>``.
 
+The app also pastes ``DEVFILES;show;<percent-encoded path>`` when it gets a ``devfiles://show?file=`` link. Any app or web
+page can send one, so it must never do more than show where something is.
+
 The Swift side is Sources/DevFilesCore/Protocol.swift. The tests on both sides read protocol/keys.json.
 """
 
@@ -45,9 +48,20 @@ def choose_folder(start: Path) -> str:
 
 def chosen_folder(pasted: str) -> Path | None:
     """The folder in the app's answer, or None for any other pasted text."""
-    prefix = "DEVFILES;goto;"
+    return _pasted_path("DEVFILES;goto;", pasted)
+
+
+def linked_item(pasted: str) -> Path | None:
+    """The file or folder that a link asks to show, or None for any other pasted text."""
+    return _pasted_path("DEVFILES;show;", pasted)
+
+
+def _pasted_path(prefix: str, pasted: str) -> Path | None:
+    if not is_hosted() or not pasted.startswith(prefix):
+        return None
     path = unquote(pasted.removeprefix(prefix), errors="surrogateescape")
-    return Path(path) if is_hosted() and pasted.startswith(prefix) and path.startswith("/") else None
+    # Python keeps two slashes at the start, which would make it another path than the same one with one.
+    return Path("/" + path.lstrip("/")) if path.startswith("/") and "\0" not in path else None
 
 
 def _encoded(text: str) -> str:

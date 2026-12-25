@@ -11,6 +11,10 @@ final class ManagerWindowController: NSWindowController, NSWindowDelegate, Local
     private let style: StyleBridge
     private(set) var isRunning = true
     private(set) var confirmsDelete = true
+    /// Whether the manager has started and reads what it is sent.
+    private var isReady = false
+    /// What a link asked to show, until the manager can be told.
+    private var linkedPath: String?
     private var commandIsDown = false
     private var monitor: Any?
     private var previews: [URL] = []
@@ -80,6 +84,28 @@ final class ManagerWindowController: NSWindowController, NSWindowDelegate, Local
         send(.quit)
     }
 
+    // MARK: Links
+
+    /// Shows a file in its folder, or a folder. A newer link replaces one that is still waiting.
+    func show(path: String) {
+        linkedPath = path
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        sendLinkedPath()
+    }
+
+    private func sendLinkedPath() {
+        guard isReady, takesCommands, let path = linkedPath else { return }
+        linkedPath = nil
+        terminal.send(PathMessage.show.bytes(path: path))
+    }
+
+    func windowDidEndSheet(_: Notification) {
+        // The folder chosen in the sheet goes first.
+        DispatchQueue.main.async { [weak self] in self?.sendLinkedPath() }
+    }
+
     // MARK: The ⌘ key
 
     /// Terminals don't report ⌘ with the mouse, so the manager is told when it goes down and up.
@@ -129,6 +155,10 @@ final class ManagerWindowController: NSWindowController, NSWindowDelegate, Local
         case let .state(name, confirmDelete, _):
             window?.title = name
             confirmsDelete = confirmDelete
+            if !isReady {
+                isReady = true
+                DispatchQueue.main.async { [weak self] in self?.sendLinkedPath() }
+            }
         case let .chooseFolder(start):
             DispatchQueue.main.async { [weak self] in self?.chooseFolder(from: start) }
         case let .quickLook(paths):
@@ -147,7 +177,7 @@ final class ManagerWindowController: NSWindowController, NSWindowDelegate, Local
         panel.message = "Choose a folder to show. Press ⇧⌘G again to type a path."
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self, self.isRunning, let url = panel.url else { return }
-            self.terminal.send(FolderAnswer.bytes(path: url.path))
+            self.terminal.send(PathMessage.goToFolder.bytes(path: url.path))
         }
     }
 

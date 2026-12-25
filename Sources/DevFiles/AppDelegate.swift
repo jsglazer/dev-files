@@ -6,6 +6,8 @@ import DevStyleKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var controller: ManagerWindowController?
     private var folder: String?
+    /// From a link that arrived before there was a window.
+    private var linkedPath: String?
     private lazy var style = StyleBridge()
     private let profileMenu = NSMenu(title: "Style Profile")
 
@@ -30,6 +32,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         controller = ManagerWindowController(manager: manager, folder: folder, style: style)
         controller?.showWindow(nil)
         NSApp.activate()
+        if let linkedPath { controller?.show(path: linkedPath) }
+        linkedPath = nil
+    }
+
+    /// Links from other apps. When one launches DevFiles, this comes before `applicationDidFinishLaunching`.
+    func application(_: NSApplication, open urls: [URL]) {
+        guard let path = urls.compactMap(ShowLink.path).last else { return }
+        if let controller {
+            controller.show(path: path)
+        } else {
+            linkedPath = path
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }

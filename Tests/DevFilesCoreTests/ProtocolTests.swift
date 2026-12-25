@@ -7,12 +7,13 @@ private struct Shared: Decodable {
     struct Title: Decodable { let title: String; let confirmDelete: Bool; let background: String; let name: String }
     struct QuickLook: Decodable { let title: String; let paths: [String] }
     struct ChooseFolder: Decodable { let title: String; let path: String }
-    struct GoTo: Decodable { let text: String; let path: String }
+    struct PastedPath: Decodable { let text: String; let path: String }
     let keys: [String: Key]
     let titles: [Title]
     let quickLook: QuickLook
     let chooseFolder: ChooseFolder
-    let goTo: GoTo
+    let goTo: PastedPath
+    let show: PastedPath
 
     static func load() throws -> Shared {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -34,7 +35,32 @@ private struct Shared: Decodable {
     }
     #expect(Report(title: shared.quickLook.title) == .quickLook(shared.quickLook.paths))
     #expect(Report(title: shared.chooseFolder.title) == .chooseFolder(start: shared.chooseFolder.path))
-    #expect(FolderAnswer.text(path: shared.goTo.path) == shared.goTo.text)
+    #expect(PathMessage.goToFolder.text(path: shared.goTo.path) == shared.goTo.text)
+    #expect(PathMessage.show.text(path: shared.show.path) == shared.show.text)
+}
+
+@Test(arguments: [
+    ("devfiles://show?file=/a/b.txt", "/a/b.txt"),
+    ("DEVFILES://Show/?file=%2Fa%2Fb%20%C3%A9%26%3F%23%3B%25.pdf", "/a/b é&?#;%.pdf"),
+    ("devfiles://show?file=/a+b", "/a+b"),
+])
+func readsLinks(link: String, path: String) throws {
+    #expect(ShowLink.path(in: try #require(URL(string: link))) == path)
+}
+
+@Test(arguments: [
+    "devfiles://show", "devfiles://show?file=", "devfiles://show?file=a.txt", "devfiles://show?file=~/a", "devfiles://show?path=/a",
+    "devfiles://open?file=/a", "devfiles://delete?file=/a", "devfiles://show/delete?file=/a", "devfiles:show?file=/a",
+    "devfiles://show?file=/a&file=/b", "devfiles://show?file=/a&run=1", "devfiles://show?file=/a%00b", "devfiles://show?file=/%FF",
+    "https://show?file=/a", "file:///a", "devfiles://show?file=/\(String(repeating: "a", count: 1024))",
+])
+func ignoresOtherLinks(link: String) throws {
+    #expect(ShowLink.path(in: try #require(URL(string: link))) == nil)
+}
+
+@Test func linksCannotTypeIntoTheManager() {
+    let sent = PathMessage.show.text(path: "/a\u{1B}[201~\r\u{7F}")
+    #expect(sent.unicodeScalars.allSatisfy { (0x21 ... 0x7E).contains($0.value) })
 }
 
 @Test(arguments: [
