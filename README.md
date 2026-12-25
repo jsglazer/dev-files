@@ -89,6 +89,13 @@ Drag items to the other pane, a folder, a tab or a favorite to move them. Hold `
 
 `devfiles://show?file=<full path, percent-encoded>` shows a file in its folder, with the cursor on it. It goes to the tab that has the folder, or opens a new one, and brings the window to the front. A link to a folder opens that folder. If a dialog is open, the link waits until you close it, and only the newest one waits. A link never opens, runs, moves or changes a file, and DevFiles ignores every other kind.
 
+- If the path doesn't exist, the status bar says so and nothing else changes.
+- A link clears the filter, search or selection in the pane it uses, so that the file is visible and the next command works only on it.
+- For a hidden file, the folder opens and the status bar says that `⌘.` shows hidden files.
+- Links need the Mac app. They don't reach DevFiles running in a terminal.
+
+[DevPDF](https://github.com/jsglazer/dev-pdf) uses this link for Show in DevFiles, in the right-click menu of a tab.
+
 ```sh
 open 'devfiles://show?file=/Users/me/Documents/My%20file.pdf'
 ```
