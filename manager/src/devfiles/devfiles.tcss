@@ -17,7 +17,7 @@ TabStrip { height: auto; background: $ds-panel; }
 .field-label { width: auto; max-width: 50%; padding-right: 1; text-wrap: nowrap; text-overflow: ellipsis; }
 .filter { width: 1fr; height: 1; padding: 0; border: none; background: $ds-accent-soft; color: $ds-fg; }
 .found { width: auto; padding-left: 1; }
-Header { height: 1; background: $ds-bg; color: $ds-muted; }
+Header { height: 1; background: $ds-heading-bg; color: $ds-fg; text-style: bold; }
 FileList { height: 1fr; background: $ds-bg; color: $ds-fg; scrollbar-size-vertical: 1; overflow-x: hidden; }
 
 #status { height: 3; background: $ds-panel; color: $ds-muted; border-top: hkey $ds-border; }
