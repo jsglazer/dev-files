@@ -173,6 +173,31 @@ def test_tabs():
     assert PaneTabs((A,)).closing(0).places == (A,)
 
 
+def test_locked_tabs():
+    def locks(tabs):
+        return [place.locked for place in tabs.places]
+
+    tabs = PaneTabs((A, B)).locking(0, True)
+    assert locks(tabs) == [True, False] and tabs.closing(0) == tabs
+    # Another place opens in a tab of its own, which isn't locked even if the place comes from a locked one.
+    assert tabs.going_to(C) == PaneTabs((A, C, B), 1) and locks(tabs.going_to(C)) == [True, False, False]
+    assert locks(tabs.adding(tabs.place)) == [True, False, False]
+    assert locks(tabs.showing(1).going_to(tabs.place)) == [True, False]
+    assert locks(PaneTabs((A, *tabs.places)).without_duplicates()) == [True, False]
+    assert locks(tabs.moving(1)) == [False, True]
+    assert locks(PaneTabs.from_json(tabs.to_json())) == [True, False]
+    assert tabs.locking(0, False).closing(0).places == (B,)
+
+
+def test_favorites_move():
+    a, b, c = (Path(name) for name in ("/a", "/b", "/c"))
+    library = Library(favorites=(a, b, c), files=(c, a))
+    assert library.moving(a, c).favorites == (b, c, a)
+    assert library.moving(c, a).favorites == (c, a, b)
+    assert library.moving(b, c).files == (c, a)
+    assert library.moving(a, Path("/gone")) == library
+
+
 def test_views_survive_saving():
     arrangement = Arrangement(
         (PaneTabs((A, Place(tag="Red")), 1), PaneTabs((B,))), dual=False, side_by_side=False

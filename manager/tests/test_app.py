@@ -574,6 +574,9 @@ async def test_file_favorites_and_sections(make, places, system):
         spot = [item.title for item in sidebar.items].index("a.txt")
         await pilot.click(Sidebar, offset=(5, spot))
         await settle(app, pilot)
+        assert len(system.opened) == 1 and sidebar.selected.title == "a.txt"
+        await pilot.click(Sidebar, offset=(6, spot), times=2)
+        await settle(app, pilot)
         assert len(system.opened) == 2
         await press(app, pilot, "delete", "y")
         assert not app.library.files and (left / "a.txt").exists()
@@ -651,9 +654,85 @@ async def test_favorite_folders_open_in_the_first_pane(make, places):
         spot = [item.title for item in app.query_one(Sidebar).items].index("right")
         await pilot.click(Sidebar, offset=(5, spot))
         await settle(app, pilot)
+        assert [place.folder for place in app.panes[0].tabs.places] == [left]
+        await pilot.click(Sidebar, offset=(6, spot), times=2)
+        await settle(app, pilot)
         assert [place.folder for place in app.panes[0].tabs.places] == [left, right]
         assert app.panes[0].tabs.active == 1 and len(app.panes[1].tabs.places) == 1
         assert app.focused is app.panes[0].files and app.pane is app.panes[0]
+
+
+async def test_favorites_can_be_put_in_order(make, places):
+    left, right = places
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        app._change_library(lambda library: library.adding_favorites([left, right, left / "sub"]), "Added")
+        sidebar = app.query_one(Sidebar)
+
+        def order():
+            return [path.name for path in app.library.favorites]
+
+        def spot(name):
+            return 5, [item.title for item in sidebar.items].index(name)
+
+        await drag(app, pilot, spot("left"), spot("sub"))
+        assert order() == ["right", "sub", "left"] and sidebar.selected.title == "left"
+        assert sidebar.drop_row is None and len(app.pane.tabs.places) == 1
+        # Another section is no place for it, and Esc gives up.
+        await drag(app, pilot, spot("left"), spot("Views"))
+        await pilot.mouse_down(offset=spot("left"))
+        await pilot.hover(offset=spot("right"))
+        assert sidebar.drop_row == spot("right")[1]
+        await press(app, pilot, "escape")
+        await pilot.mouse_up(offset=spot("right"))
+        await settle(app, pilot)
+        assert order() == ["right", "sub", "left"] and sidebar.drop_row is None
+        await press(app, pilot, "shift+up", "shift+up", "shift+up")
+        assert order() == ["left", "right", "sub"]
+        await press(app, pilot, "shift+down")
+        assert order() == ["right", "left", "sub"]
+        # The first favorite has no "Move up" in its menu.
+        await pilot.click(Sidebar, offset=spot("right"), button=3)
+        await settle(app, pilot)
+        await press(app, pilot, "down", "enter")
+        assert order() == ["left", "right", "sub"]
+    assert [path.name for path in make().library.favorites] == ["left", "right", "sub"]
+
+
+async def test_a_locked_tab_stays(make, places):
+    left, _ = places
+    app = make()
+
+    def names():
+        return [place.title for place in app.pane.tabs.places]
+
+    async def menu(x, *keys):
+        await pilot.click(TabStrip, offset=(x, 0), button=3)
+        await settle(app, pilot)
+        assert isinstance(app.screen, ListDialog)
+        await press(app, pilot, *keys)
+
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "super+o", "shift+super+t")
+        assert app.pane.place.locked and "🔒" in app.pane.strip.render_line(0).text
+        await press(app, pilot, "super+w")
+        assert names() == ["left", "sub"] and "locked" in last(app)
+        # Going up shows the tab that has the folder, and once that is closed it opens a new one.
+        await press(app, pilot, "super+up")
+        assert names() == ["left", "sub"] and app.pane.tabs.active == 0
+        await press(app, pilot, "super+w", "super+up")
+        assert names() == ["sub", "left"] and app.pane.tabs.active == 1 and not app.pane.place.locked
+        # The menu works on the tab under the pointer, which doesn't come to the front.
+        await menu(1, "enter")
+        assert not app.pane.tabs.places[0].locked and app.pane.tabs.active == 1
+        await menu(1, "down", "enter")
+        assert names() == ["left"] and app.pane.place.folder == left
+        await menu(1, "enter")
+        assert app.pane.place.locked
+        await press(app, pilot, "ctrl+q")
+    assert make().arrangement.panes[0].place.locked
 
 
 async def test_free_space_is_at_the_top_right_of_the_status_bar(make):

@@ -34,12 +34,21 @@ FIRST_RESULTS = 0.3
 
 
 class TabStrip(Widget):
-    """The folder tabs. Click one to show it."""
+    """The folder tabs. Click one to show it, or right-click it for a menu."""
 
     @dataclass
     class Chosen(Message):
         strip: "TabStrip"
         index: int
+
+    @dataclass
+    class MenuAsked(Message):
+        """A tab was right-clicked at a point on the screen."""
+
+        strip: "TabStrip"
+        index: int
+        x: int
+        y: int
 
     def __init__(self) -> None:
         super().__init__()
@@ -56,7 +65,7 @@ class TabStrip(Widget):
         rows: list[list[tuple[int, str]]] = [[]]
         room = width
         for index, place in enumerate(self.tabs.places if self.tabs else ()):
-            title = display(place.title)
+            title = f"{'🔒 ' if place.locked else ''}{display(place.title)}"
             size = max(2, min(TAB_WIDTH, cell_len(title) + 3, width))
             if size > room and rows[-1]:
                 rows.append([])
@@ -95,7 +104,12 @@ class TabStrip(Widget):
 
     def on_click(self, event: events.Click) -> None:
         index = self.index_at(event.screen_x, event.screen_y)
-        if index is not None:
+        if index is None:
+            return
+        # A Mac mouse with one button right-clicks with control.
+        if event.button == 3 or (event.button == 1 and event.ctrl):
+            self.post_message(self.MenuAsked(self, index, event.screen_x, event.screen_y))
+        elif event.button == 1:
             self.post_message(self.Chosen(self, index))
 
 
@@ -208,7 +222,7 @@ class Pane(Vertical):
         self.reload(select)
 
     def move_tab(self, tabs: PaneTabs) -> None:
-        """Show the tabs in another order. The list stays as it is."""
+        """Show a change to the tabs that leaves the active one in front. The list stays as it is."""
         self.tabs = tabs
         self.strip.show(tabs)
 

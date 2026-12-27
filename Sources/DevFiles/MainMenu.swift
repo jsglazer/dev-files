@@ -62,6 +62,7 @@ enum MainMenu {
             .separator(),
             key("New Tab", .newTab, "t"),
             key("Close Tab", .closeTab, "w"),
+            key("Lock or Unlock Tab", .lockTab, "t", [.command, .shift]),
             key("New Folder…", .newFolder, "n"),
             key("New File…", .newFile, "n", [.command, .option]),
             key("Rename…", .rename, "r", [.command, .shift]),

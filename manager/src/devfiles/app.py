@@ -291,6 +291,19 @@ class DevFilesApp(App[None]):
         self._show_tabs(pane, pane.tabs.showing(event.index))
         pane.files.focus()
 
+    @work
+    async def on_tab_strip_menu_asked(self, event: TabStrip.MenuAsked) -> None:
+        pane = next(pane for pane in self.panes if pane in event.strip.ancestors)
+        place = pane.tabs.places[event.index]
+        rows = ["Unlock tab" if place.locked else "Lock tab"]
+        if not place.locked and len(pane.tabs.places) > 1:
+            rows.append("Close tab")
+        choice = await self.push_screen_wait(ListDialog(place.title, rows, at=(event.x, event.y)))
+        if choice == 0:
+            self._toggle_lock(pane, event.index)
+        elif choice == 1:
+            self._close_tab(pane, event.index)
+
     def _describe_selection(self) -> None:
         if self._waiting:
             return
@@ -405,8 +418,11 @@ class DevFilesApp(App[None]):
             self.pane.files.move(self.pane.files.cursor + step)
 
     def action_extend(self, step: int) -> None:
+        """⇧↑ and ⇧↓: extend the selection, or move a favorite in the sidebar."""
         if not self._in_sidebar:
             self.pane.files.move(self.pane.files.cursor + step, extend=True)
+        elif item := self.query_one(Sidebar).selected:
+            self.query_one(Sidebar).shift(item, step)
 
     def action_page(self, step: int) -> None:
         if not self._in_sidebar:
@@ -442,6 +458,8 @@ class DevFilesApp(App[None]):
 
     def action_escape(self) -> None:
         """Esc: stop a drag, leave the sidebar, then clear the filter, the selection or the operation."""
+        if self.query_one(Sidebar).stop_drag():
+            return
         for pane in self.panes:
             if pane.files.drag_paths:
                 pane.files.stop_drag()
@@ -486,10 +504,7 @@ class DevFilesApp(App[None]):
         if self.settings.unique_folders and place in pane.tabs.places:
             self.record(f"Already open: {place.title}")
             return
-        tabs = pane.tabs.adding_behind(place)
-        self._keep_tabs(pane, tabs)
-        pane.move_tab(tabs)
-        self._show_menu_bar()
+        self._change_tabs(pane, pane.tabs.adding_behind(place))
         self.record(f"New tab behind this one: {place.title}")
 
     def action_open_opposite(self) -> None:
@@ -643,10 +658,32 @@ class DevFilesApp(App[None]):
         self.record(f"New tab: {place.title}")
 
     def action_close_tab(self) -> None:
-        tabs = self.pane.tabs
-        if len(tabs.places) > 1:
-            self._show_tabs(self.pane, tabs.closing(tabs.active))
-            self.record(f"Closed tab: {tabs.place.title}")
+        self._close_tab(self.pane, self.pane.tabs.active)
+
+    def _close_tab(self, pane: Pane, index: int) -> None:
+        tabs, place = pane.tabs, pane.tabs.places[index]
+        if place.locked:
+            self.record(f"The tab is locked: {place.title}. ⇧⌘T unlocks it")
+        elif len(tabs.places) > 1:
+            if index == tabs.active:
+                self._show_tabs(pane, tabs.closing(index))
+            else:
+                self._change_tabs(pane, tabs.closing(index))
+            self.record(f"Closed tab: {place.title}")
+
+    def action_lock_tab(self) -> None:
+        self._toggle_lock(self.pane, self.pane.tabs.active)
+
+    def _toggle_lock(self, pane: Pane, index: int) -> None:
+        place = pane.tabs.places[index]
+        self._change_tabs(pane, pane.tabs.locking(index, not place.locked))
+        self.record(f"{'Unlocked' if place.locked else 'Locked'} tab: {place.title}")
+
+    def _change_tabs(self, pane: Pane, tabs: PaneTabs) -> None:
+        """Change the tabs of a pane, with the active one still in front."""
+        self._keep_tabs(pane, tabs)
+        pane.move_tab(tabs)
+        self._show_menu_bar()
 
     def action_previous_tab(self) -> None:
         self._show_tabs(self.pane, self.pane.tabs.showing(self.pane.tabs.active - 1))
@@ -655,12 +692,7 @@ class DevFilesApp(App[None]):
         self._show_tabs(self.pane, self.pane.tabs.showing(self.pane.tabs.active + 1))
 
     def action_move_tab(self, step: int) -> None:
-        pane = self.pane
-        tabs = pane.tabs.moving(step)
-        if tabs != pane.tabs:
-            self._keep_tabs(pane, tabs)
-            pane.move_tab(tabs)
-            self._show_menu_bar()
+        self._change_tabs(self.pane, self.pane.tabs.moving(step))
 
     def action_back(self) -> None:
         """Show the place that was in this pane before."""
@@ -737,6 +769,9 @@ class DevFilesApp(App[None]):
     @work
     async def on_sidebar_menu_asked(self, event: Sidebar.MenuAsked) -> None:
         item = event.item
+        if item.is_favorite:
+            await self._show_favorite_menu(event)
+            return
         if item.kind != "view":
             return
         choice = await self.push_screen_wait(
@@ -752,6 +787,30 @@ class DevFilesApp(App[None]):
             )
         elif choice == 3:
             await self._remove_from_sidebar(item)
+
+    async def _show_favorite_menu(self, event: Sidebar.MenuAsked) -> None:
+        sidebar, item = self.query_one(Sidebar), event.item
+        rows = ["Open"]
+        rows += ["Move up"] if sidebar.beside(item, -1) else []
+        rows += ["Move down"] if sidebar.beside(item, 1) else []
+        rows.append("Remove…")
+        choice = await self.push_screen_wait(ListDialog(item.title, rows, at=(event.x, event.y)))
+        match rows[choice] if choice is not None else "":
+            case "Open":
+                self.on_sidebar_chosen(Sidebar.Chosen(item))
+            case "Move up":
+                sidebar.shift(item, -1)
+            case "Move down":
+                sidebar.shift(item, 1)
+            case "Remove…":
+                await self._remove_from_sidebar(item)
+
+    def on_sidebar_reordered(self, event: Sidebar.Reordered) -> None:
+        path, target = event.item.path, event.target.path
+        if path and target:
+            self._change_library(
+                lambda library: library.moving(path, target), f"Moved the favorite “{event.item.title}”"
+            )
 
     def on_sidebar_chosen(self, event: Sidebar.Chosen) -> None:
         item = event.item

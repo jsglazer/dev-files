@@ -52,7 +52,8 @@ public enum Report: Equatable, Sendable {
 /// tests on both sides check against it.
 public enum ManagerKey: String, CaseIterable, Sendable {
     case goUp, back, forward, open, openWithReturn, openBehind, openOpposite, goToFolder, quit
-    case newTab, closeTab, previousTab, nextTab, moveTabLeft, moveTabRight, newFolder, newFile, rename, duplicate, move, copy
+    case newTab, closeTab, lockTab, previousTab, nextTab, moveTabLeft, moveTabRight
+    case newFolder, newFile, rename, duplicate, move, copy
     case trash, delete, undo, refresh, selectAll, toggleMark, filter, find, findEverywhere
     case copyPath, copyHomePath, copyShellPath, copyName, quickLook, download, updateView, saveView
     case showViews, addFavorite, sidebar, hiddenFiles, commands, dualPane, splitDirection, reveal, columns
@@ -76,6 +77,7 @@ public enum ManagerKey: String, CaseIterable, Sendable {
         .quit: letter("q"),
         .newTab: letter("t"),
         .closeTab: letter("w"),
+        .lockTab: letter("t", 10),
         .previousTab: letter("["),
         .nextTab: letter("]"),
         .moveTabLeft: letter("[", 10),

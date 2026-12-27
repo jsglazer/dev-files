@@ -41,6 +41,7 @@ Type the start of a name to jump to it. Commands work on the selected items, or 
 | `⇧⌘F` | Filter the folder as you type; `esc` clears it |
 | `⇧⌘A` `⌘A` | Select or deselect one item, select all |
 | `⌘T` `⌘W` | New tab, close tab |
+| `⇧⌘T` | Lock or unlock the tab |
 | `[` `]` | Previous and next tab, with or without `⌘` |
 | `⇧⌘[` `⇧⌘]` | Move the tab left, move the tab right |
 | `⌃F` | Add the selected folders and files to the favorites. In an empty folder, add that folder |
@@ -71,11 +72,15 @@ The bar above the panes has buttons to go back, go forward, and move the tab lef
 
 A folder opens only once in each pane: opening it again shows the tab that has it, and `⌘T` does nothing in a folder that is already open. Both panes can show the same folder. To allow duplicates, turn off "Prevent duplicate folders in a pane" in Settings.
 
+A locked tab has a 🔒 and can't be closed. It also keeps its folder: going to another one from it, such as with `⌘↑`, opens a new tab. Lock or unlock a tab with `⇧⌘T`, or right-click it, which can also close it. Locks are saved with the open tabs and in Views. Opening a View still replaces all open tabs, locked ones too.
+
 ## Sidebar
 
 The sidebar lists your Views, favorite folders, favorite files and Finder tags. `→` and `←` expand and collapse the section that the cursor is in, and clicking its title does the same. Files and Tags start collapsed.
 
-`return` or a click opens an item. A favorite folder opens in a new tab in the left or top pane. `delete` removes a View or a favorite from the list, without deleting any files. Right-click a View to save the open tabs in it, or to rename, duplicate or delete it.
+`return` opens an item. A click opens a View or a tag, but only selects a favorite: double-click a favorite to open it. A favorite folder opens in a new tab in the left or top pane. `delete` removes a View or a favorite from the list, without deleting any files. Right-click a View to save the open tabs in it, or to rename, duplicate or delete it.
+
+To put favorites in another order, drag one to its new place, press `⇧↑` or `⇧↓` on it, or right-click it and choose Move up or Move down. Folders and Files each keep their own order.
 
 ## Status bar
 

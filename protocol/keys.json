@@ -9,6 +9,7 @@
     "quit": {"bytes": "\u001b[113;9u", "key": "super+q"},
     "newTab": {"bytes": "\u001b[116;9u", "key": "super+t"},
     "closeTab": {"bytes": "\u001b[119;9u", "key": "super+w"},
+    "lockTab": {"bytes": "\u001b[116;10u", "key": "shift+super+t"},
     "previousTab": {"bytes": "\u001b[91;9u", "key": "super+left_square_bracket"},
     "nextTab": {"bytes": "\u001b[93;9u", "key": "super+right_square_bracket"},
     "moveTabLeft": {"bytes": "\u001b[91;10u", "key": "shift+super+left_square_bracket"},

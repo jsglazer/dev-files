@@ -13,6 +13,8 @@ class Place:
 
     folder: Path | None = None
     tag: str = ""
+    # A locked tab can't be closed or show another place. Two places are the same with or without it.
+    locked: bool = field(default=False, compare=False)
 
     @property
     def title(self) -> str:
@@ -21,16 +23,17 @@ class Place:
         return self.folder.name or str(self.folder)
 
     def to_json(self) -> dict:
-        return {"tag": self.tag} if self.folder is None else {"folder": str(self.folder)}
+        what = {"tag": self.tag} if self.folder is None else {"folder": str(self.folder)}
+        return {**what, "locked": True} if self.locked else what
 
     @staticmethod
     def from_json(value: object) -> "Place | None":
         if isinstance(value, dict):
-            folder, tag = value.get("folder"), value.get("tag")
+            folder, tag, locked = value.get("folder"), value.get("tag"), value.get("locked") is True
             if isinstance(folder, str) and folder.startswith("/"):
-                return Place(folder=Path(folder))
+                return Place(folder=Path(folder), locked=locked)
             if isinstance(tag, str) and tag:
-                return Place(tag=tag)
+                return Place(tag=tag, locked=locked)
         return None
 
 
@@ -46,11 +49,15 @@ class PaneTabs:
         return self.places[self.active]
 
     def going_to(self, place: Place) -> "PaneTabs":
+        """Show a place in the active tab, or in a new one if that is locked."""
+        if self.place.locked:
+            return self.adding(place)
+        place = replace(place, locked=False)
         return replace(self, places=(*self.places[: self.active], place, *self.places[self.active + 1 :]))
 
     def adding(self, place: Place) -> "PaneTabs":
         after = self.active + 1
-        return PaneTabs((*self.places[:after], place, *self.places[after:]), after)
+        return PaneTabs((*self.places[:after], replace(place, locked=False), *self.places[after:]), after)
 
     def adding_behind(self, place: Place) -> "PaneTabs":
         """Add a tab to the right of the active one, which stays active."""
@@ -64,11 +71,17 @@ class PaneTabs:
         return self.showing(self.places.index(place)) if place in self.places else self.adding(place)
 
     def without_duplicates(self) -> "PaneTabs":
-        places = tuple(dict.fromkeys(self.places))
+        locked = {place for place in self.places if place.locked}
+        places = tuple(replace(place, locked=place in locked) for place in dict.fromkeys(self.places))
         return PaneTabs(places, places.index(self.place))
 
+    def locking(self, index: int, locked: bool) -> "PaneTabs":
+        places = list(self.places)
+        places[index] = replace(places[index], locked=locked)
+        return replace(self, places=tuple(places))
+
     def closing(self, index: int) -> "PaneTabs":
-        if len(self.places) == 1 or not 0 <= index < len(self.places):
+        if len(self.places) == 1 or not 0 <= index < len(self.places) or self.places[index].locked:
             return self
         rest = self.places[:index] + self.places[index + 1 :]
         active = self.active - 1 if index < self.active else self.active
@@ -195,6 +208,12 @@ class Library:
     def without_file(self, file: Path) -> "Library":
         return replace(self, files=tuple(path for path in self.files if path != file))
 
+    def moving(self, path: Path, target: Path) -> "Library":
+        """Put a favorite where another one of its section is. Those in between make room."""
+        return replace(
+            self, favorites=_moved(self.favorites, path, target), files=_moved(self.files, path, target)
+        )
+
     def to_json(self) -> dict:
         return {
             "views": [{"name": name, **view.to_json()} for name, view in self.views.items()],
@@ -213,6 +232,14 @@ class Library:
             if view and isinstance(item.get("name"), str) and item["name"]:
                 views[item["name"]] = view
         return Library(views, _paths(value.get("favorites")), _paths(value.get("files")))
+
+
+def _moved(paths: tuple[Path, ...], path: Path, target: Path) -> tuple[Path, ...]:
+    if path not in paths or target not in paths:
+        return paths
+    rest = [item for item in paths if item != path]
+    rest.insert(paths.index(target), path)
+    return tuple(rest)
 
 
 def _paths(value: object) -> tuple[Path, ...]:

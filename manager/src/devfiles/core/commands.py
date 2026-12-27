@@ -241,7 +241,20 @@ COMMANDS = [
         "Tabs",
     ),
     Command(
-        "close_tab", "super+w", "⌘W", "Close tab", "Closes the tab. The last tab of a pane stays.", "Tabs"
+        "close_tab",
+        "super+w",
+        "⌘W",
+        "Close tab",
+        "Closes the tab. A locked tab stays, and so does the last tab of a pane.",
+        "Tabs",
+    ),
+    Command(
+        "lock_tab",
+        "shift+super+t",
+        "⇧⌘T",
+        "Lock or unlock the tab",
+        "A locked tab can't be closed and keeps its folder: going to another one from it opens a new tab.",
+        "Tabs",
     ),
     Command(
         "previous_tab",
