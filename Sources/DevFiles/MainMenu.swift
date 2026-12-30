@@ -57,6 +57,7 @@ enum MainMenu {
         [
             key("Open", .open, "o"),
             key("Quick Look", .quickLook, "y"),
+            key("Get Info", .info, "i"),
             key("Show in Finder", .reveal),
             key("Download Online-Only Files", .download, "d", [.command, .shift]),
             .separator(),

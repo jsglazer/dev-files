@@ -16,7 +16,7 @@ from textual.screen import ModalScreen
 from textual.theme import Theme
 from textual.widgets import Input
 
-from . import host, macos, scan
+from . import host, info, macos, scan
 from .core import theme as devstyle
 from .core.commands import COMMANDS
 from .core.entries import (
@@ -32,7 +32,16 @@ from .core.entries import (
 )
 from .core.plan import Answer, PlanError, Step, check_name, plan, plan_duplicates, same_name
 from .core.views import Arrangement, History, NameTaken, PaneTabs, Place
-from .dialogs import Choice, ChoiceDialog, CommandsDialog, ListDialog, PromptDialog, Switch, SwitchesDialog
+from .dialogs import (
+    Choice,
+    ChoiceDialog,
+    CommandsDialog,
+    InfoDialog,
+    ListDialog,
+    PromptDialog,
+    Switch,
+    SwitchesDialog,
+)
 from .filelist import FileList, Header
 from .menubar import MenuBar
 from .operations import Change, Operations, Outcome, Progress, describe
@@ -59,6 +68,8 @@ class DevFilesApp(App[None]):
         Binding("down", "cursor(1)", show=False),
         Binding("shift+up", "extend(-1)", show=False),
         Binding("shift+down", "extend(1)", show=False),
+        Binding("alt+up", "reorder(-1)", show=False),
+        Binding("alt+down", "reorder(1)", show=False),
         Binding("left", "expand(False)", show=False),
         Binding("right", "expand(True)", show=False),
         Binding("home", "end(False)", show=False),
@@ -69,6 +80,9 @@ class DevFilesApp(App[None]):
         Binding("escape", "escape", show=False),
         Binding("f20", "command_held(True)", show=False, priority=True),
         Binding("f21", "command_held(False)", show=False, priority=True),
+        # The arrows in the Quick Look panel of the Mac app.
+        Binding("f22", "preview(-1)", show=False, priority=True),
+        Binding("f23", "preview(1)", show=False, priority=True),
         Binding("f24", "load_theme", show=False, priority=True),
     ]
 
@@ -294,15 +308,31 @@ class DevFilesApp(App[None]):
     @work
     async def on_tab_strip_menu_asked(self, event: TabStrip.MenuAsked) -> None:
         pane = next(pane for pane in self.panes if pane in event.strip.ancestors)
-        place = pane.tabs.places[event.index]
+        index, last = event.index, len(pane.tabs.places) - 1
+        place = pane.tabs.places[index]
         rows = ["Unlock tab" if place.locked else "Lock tab"]
-        if not place.locked and len(pane.tabs.places) > 1:
-            rows.append("Close tab")
+        rows += ["Close tab"] if last and not place.locked else []
+        rows += ["Move left"] if index > 0 else []
+        rows += ["Move right"] if index < last else []
+        rows += ["Move to first"] if index > 0 else []
+        rows += ["Move to last"] if index < last else []
+        rows += ["Move to other pane"] if last else []
         choice = await self.push_screen_wait(ListDialog(place.title, rows, at=(event.x, event.y)))
-        if choice == 0:
-            self._toggle_lock(pane, event.index)
-        elif choice == 1:
-            self._close_tab(pane, event.index)
+        match rows[choice] if choice is not None else "":
+            case "Lock tab" | "Unlock tab":
+                self._toggle_lock(pane, index)
+            case "Close tab":
+                self._close_tab(pane, index)
+            case "Move left":
+                self._change_tabs(pane, pane.tabs.putting(index, index - 1))
+            case "Move right":
+                self._change_tabs(pane, pane.tabs.putting(index, index + 1))
+            case "Move to first":
+                self._change_tabs(pane, pane.tabs.putting(index, 0))
+            case "Move to last":
+                self._change_tabs(pane, pane.tabs.putting(index, last))
+            case "Move to other pane":
+                self._move_to_other_pane(pane, index)
 
     def _describe_selection(self) -> None:
         if self._waiting:
@@ -418,11 +448,17 @@ class DevFilesApp(App[None]):
             self.pane.files.move(self.pane.files.cursor + step)
 
     def action_extend(self, step: int) -> None:
-        """⇧↑ and ⇧↓: extend the selection, or move a favorite in the sidebar."""
-        if not self._in_sidebar:
+        """⇧↑ and ⇧↓: extend the selection, or move an item of the sidebar."""
+        if self._in_sidebar:
+            self.action_reorder(step)
+        else:
             self.pane.files.move(self.pane.files.cursor + step, extend=True)
-        elif item := self.query_one(Sidebar).selected:
-            self.query_one(Sidebar).shift(item, step)
+
+    def action_reorder(self, step: int) -> None:
+        """⌥↑ and ⌥↓: move a View, favorite or tag in its section of the sidebar."""
+        sidebar = self.query_one(Sidebar)
+        if sidebar.has_focus and sidebar.selected:
+            sidebar.shift(sidebar.selected, step)
 
     def action_page(self, step: int) -> None:
         if not self._in_sidebar:
@@ -509,15 +545,30 @@ class DevFilesApp(App[None]):
 
     def action_open_opposite(self) -> None:
         """Open the folder at the cursor in the other pane. The keyboard stays in this one."""
-        if not (folder := self._folder_at_cursor()):
-            return
+        if folder := self._folder_at_cursor():
+            self._show_opposite(self.pane, Place(folder=folder))
+            self.record(f"Opened {_home(folder)} in the other pane")
+
+    def _show_opposite(self, pane: Pane, place: Place) -> None:
+        """Show a place in the last tab of the pane beside this one, or in the tab there that has it already."""
         if not self.arrangement.dual:
             self.arrangement = replace(self.arrangement, dual=True)
             self._show_arrangement()
-        other, place = self.panes[1 - self._active], Place(folder=folder)
+        other = next(shown for shown in self.panes if shown is not pane)
         repeats = self.settings.unique_folders and place in other.tabs.places
-        self._show_tabs(other, other.tabs.opening(place) if repeats else other.tabs.adding_last(place))
-        self.record(f"Opened {_home(folder)} in the other pane")
+        tabs = other.tabs.opening(place) if repeats else other.tabs.adding_last(place)
+        self._show_tabs(other, tabs.locking(tabs.active, True) if place.locked else tabs)
+
+    def _move_to_other_pane(self, pane: Pane, index: int) -> None:
+        """Move a tab, with its lock. The keyboard stays where it is."""
+        place = pane.tabs.places[index]
+        self._show_opposite(pane, place)
+        tabs = pane.tabs.without(index)
+        if index == pane.tabs.active:
+            self._show_tabs(pane, tabs)
+        else:
+            self._change_tabs(pane, tabs)
+        self.record(f"Moved tab to the other pane: {place.title}")
 
     @work
     async def _open_file(self, path: Path) -> None:
@@ -806,10 +857,22 @@ class DevFilesApp(App[None]):
                 await self._remove_from_sidebar(item)
 
     def on_sidebar_reordered(self, event: Sidebar.Reordered) -> None:
-        path, target = event.item.path, event.target.path
-        if path and target:
+        item, target = event.item, event.target
+        if item.kind == "view":
             self._change_library(
-                lambda library: library.moving(path, target), f"Moved the favorite “{event.item.title}”"
+                lambda library: library.moving_view(item.title, target.title),
+                f"Moved the View “{item.title}”",
+            )
+        elif item.kind == "tag":
+            listed = [other.title for other in self.query_one(Sidebar).items if other.kind == "tag"]
+            self._change_library(
+                lambda library: library.moving_tag(item.title, target.title, listed),
+                f"Moved the tag “{item.title}”",
+            )
+        elif item.path and target.path:
+            path, place = item.path, target.path
+            self._change_library(
+                lambda library: library.moving(path, place), f"Moved the favorite “{item.title}”"
             )
 
     def on_sidebar_chosen(self, event: Sidebar.Chosen) -> None:
@@ -1330,6 +1393,29 @@ class DevFilesApp(App[None]):
             self._system.quick_look(paths[: host.QUICK_LOOK_LIMIT])
         self.record(f"Quick Look: {count_text(paths)}")
 
+    def action_preview(self, step: int) -> None:
+        """Go to the previous or next item and preview that one, while the Quick Look panel has the keyboard."""
+        files = self.pane.files
+        before = files.chosen
+        files.move(files.cursor + step)
+        if files.current and files.chosen != before:
+            self._send_request(host.quick_look([files.current.path]))
+
+    @work(exclusive=True, group="info")
+    async def action_info(self) -> None:
+        """Show what is known about the item at the cursor, or about a favorite in the sidebar."""
+        item = self.query_one(Sidebar).selected if self._in_sidebar else self.pane.files.current
+        if item is None or item.path is None:
+            self.record("Choose a file or folder first")
+            return
+        path = item.path
+        try:
+            rows, contents = await asyncio.to_thread(info.facts, path, self._cloud)
+        except OSError as error:
+            self.record(f"Can't show info about “{path.name}”: {describe(error)}")
+            return
+        self.push_screen(InfoDialog(path.name or "/", rows, contents))
+
     def _send_request(self, title: str) -> None:
         """Ask the Mac app for something."""
         self._write_terminal(host.title_sequence(title))
@@ -1475,6 +1561,8 @@ class DevFilesApp(App[None]):
 _APP_ACTIONS = {action.partition("(")[0] for action, *_ in COMMANDS} | {
     "cursor",
     "extend",
+    "reorder",
+    "preview",
     "expand",
     "page",
     "end",

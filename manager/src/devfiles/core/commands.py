@@ -16,7 +16,7 @@ class Command(NamedTuple):
 
 
 # The ⌘ keys come from the Mac menus. So do f25 and later: those stand for menu items without a key. The only
-# characters are [ and ], because typing goes to a file's name.
+# characters are [, ] and `, because typing goes to a file's name.
 COMMANDS = [
     Command(
         "open",
@@ -207,6 +207,15 @@ COMMANDS = [
         "File",
     ),
     Command(
+        "info",
+        "super+i",
+        "⌘I",
+        "Get Info",
+        "Shows the kind, size, place, dates, tags and permissions of the item at the cursor. For a folder it adds up "
+        "everything inside.",
+        "File",
+    ),
+    Command(
         "toggle_mark",
         "shift+super+a",
         "⇧⌘A",
@@ -258,16 +267,16 @@ COMMANDS = [
     ),
     Command(
         "previous_tab",
-        "left_square_bracket,super+left_square_bracket",
-        "[ ⌘[",
+        "left_square_bracket,super+left_square_bracket,alt+grave_accent",
+        "[ ⌘[ ⌥`",
         "Previous tab",
         "Shows the tab to the left, or the last one from the first.",
         "Tabs",
     ),
     Command(
         "next_tab",
-        "right_square_bracket,super+right_square_bracket",
-        "] ⌘]",
+        "right_square_bracket,super+right_square_bracket,grave_accent",
+        "] ⌘] `",
         "Next tab",
         "Shows the tab to the right, or the first one from the last.",
         "Tabs",

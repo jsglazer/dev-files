@@ -198,6 +198,15 @@ def test_favorites_move():
     assert library.moving(a, Path("/gone")) == library
 
 
+def test_tags_move():
+    library = Library().moving_tag("c", "a", ["a", "b", "c"])
+    assert library.tags == ("c", "a", "b") and Library.from_json(library.to_json()) == library
+    # One that isn't in use now keeps its place.
+    assert library.moving_tag("b", "c", ["c", "b", "d"]).tags == ("b", "c", "a", "d")
+    assert library.tag_position("new") == 3
+    assert Library.from_json({"tags": [3, "x", "x"]}).tags == ("x",)
+
+
 def test_views_survive_saving():
     arrangement = Arrangement(
         (PaneTabs((A, Place(tag="Red")), 1), PaneTabs((B,))), dual=False, side_by_side=False
@@ -440,6 +449,8 @@ def test_moving_tabs():
     tabs = PaneTabs((A, B, C), 1)
     assert tabs.moving(-1) == PaneTabs((B, A, C), 0) and tabs.moving(1) == PaneTabs((A, C, B), 2)
     assert tabs.moving(-1).moving(-1) == tabs.moving(-1)
+    assert tabs.putting(0, 2) == PaneTabs((B, C, A), 0) and tabs.putting(1, 0) == PaneTabs((B, A, C), 0)
+    assert tabs.putting(2, 0) == PaneTabs((C, A, B), 2) and tabs.putting(2, 3) == tabs
 
 
 def test_history():

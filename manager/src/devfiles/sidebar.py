@@ -34,6 +34,11 @@ class Item:
     def is_favorite(self) -> bool:
         return self.kind in {"folder", "file"}
 
+    @property
+    def can_move(self) -> bool:
+        """Whether it has a place in its section that the person chooses."""
+        return self.is_favorite or self.kind in {"view", "tag"}
+
 
 class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
     @dataclass
@@ -49,7 +54,7 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
 
     @dataclass
     class Reordered(Message):
-        """A favorite should go where another one of its section is."""
+        """An item should go where another one of its section is."""
 
         item: Item
         target: Item
@@ -69,7 +74,7 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
         self.current_view = ""
         self.collapsed: AbstractSet[str] = frozenset()
         self.drop_row: int | None = None
-        # The favorite that the mouse button went down on, and whether it has been dragged since.
+        # The item that the mouse button went down on, and whether it has been dragged since.
         self._pressed: Item | None = None
         self._dragged = False
 
@@ -79,13 +84,14 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
         before = self.selected
         section = self.section
         self.current_view, self.collapsed = current_view, collapsed
+        listed = sorted(tags or [], key=lambda tag: library.tag_position(tag.name))
         sections = {
             "Views": [Item("view", name) for name in library.views] or [Item("note", "⌘S saves open tabs")],
             "Folders": [Item("folder", path.name or "/", path) for path in library.favorites]
             or [Item("note", "⌃F adds a folder")],
             "Files": [Item("file", path.name, path) for path in library.files]
             or [Item("note", "⌃F adds a file")],
-            "Tags": [Item("tag", tag.name, color=tag.color) for tag in tags or []]
+            "Tags": [Item("tag", tag.name, color=tag.color) for tag in listed]
             or [Item("note", "Looking…" if tags is None else "None")],
         }
         self.items = []
@@ -135,13 +141,13 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
             self.post_message(self.Folded(self.section, collapsed))
 
     def beside(self, item: Item, step: int) -> Item | None:
-        """The favorite above or below another one in its section."""
-        index = self.items.index(item) + step if item.is_favorite and item in self.items else -1
+        """The item above or below another one in its section."""
+        index = self.items.index(item) + step if item.can_move and item in self.items else -1
         found = self.items[index] if 0 <= index < len(self.items) else None
         return found if found and found.kind == item.kind else None
 
     def shift(self, item: Item, step: int) -> None:
-        """Move a favorite up or down in its section."""
+        """Move an item up or down in its section."""
         if target := self.beside(item, step):
             self.post_message(self.Reordered(item, target))
 
@@ -162,7 +168,7 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
         self._dragged = False
         row = self.row_at(event.screen_y)
         on_bar = event.screen_x >= self.content_region.x + self.scrollable_content_region.width
-        if event.button != 1 or event.ctrl or on_bar or row is None or not self.items[row].is_favorite:
+        if event.button != 1 or event.ctrl or on_bar or row is None or not self.items[row].can_move:
             return
         self._go(row)
         self._pressed = self.items[row]
@@ -183,14 +189,14 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
             self.post_message(self.Reordered(item, target))
 
     def _target_at(self, event: events.MouseEvent) -> Item | None:
-        """The favorite under the pointer, if the one being dragged can go there."""
+        """The item under the pointer, if the one being dragged can go there."""
         row = self.row_at(event.screen_y)
         if self._pressed is None or row is None or not self.region.contains(event.screen_x, event.screen_y):
             return None
         return self.items[row] if self.items[row].kind == self._pressed.kind else None
 
     def stop_drag(self) -> bool:
-        """Forget a favorite that is being dragged. Tells whether there was one."""
+        """Forget an item that is being dragged. Tells whether there was one."""
         if self._pressed is None:
             return False
         self.release_mouse()
@@ -208,8 +214,8 @@ class Sidebar(ScrollView, can_focus=True, inherit_bindings=False):
         # A Mac mouse with one button right-clicks with control.
         if event.button == 3 or (event.button == 1 and event.ctrl):
             self.post_message(self.MenuAsked(self.items[row], event.screen_x, event.screen_y))
-        # One click only selects a favorite.
-        elif event.button == 1 and (event.chain == 2 or not self.items[row].is_favorite):
+        # One click only selects an item.
+        elif event.button == 1 and (event.chain == 2 or self.items[row].kind == "heading"):
             self.choose()
 
     def on_resize(self) -> None:

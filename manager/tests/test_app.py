@@ -18,6 +18,7 @@ from devfiles.dialogs import (
     ChoiceDialog,
     CommandList,
     CommandsDialog,
+    InfoDialog,
     ListDialog,
     PromptDialog,
     SwitchesDialog,
@@ -1161,6 +1162,164 @@ async def test_a_changed_profile_colour_shows_at_once(make, tmp_path):
         css.write_text("/* devstyle: appearance=dark */ --ds-heading-bg: #123456;")
         await press(app, pilot, "f24")
         assert drawn() == "#123456" != app.ds["selection"]
+
+
+async def test_a_tab_menu_puts_tabs_in_order(make, places):
+    left, _ = places
+    app = make()
+
+    def names(index=0):
+        return [place.title for place in app.panes[index].tabs.places]
+
+    async def menu(tab, row):
+        strip = app.panes[0].strip
+        x = next(
+            x for x in range(60) if strip.index_at(strip.content_region.x + x, strip.content_region.y) == tab
+        )
+        await pilot.click(TabStrip, offset=(x, 0), button=3)
+        await settle(app, pilot)
+        rows = list(app.screen._rows)
+        await press(app, pilot, *["down"] * rows.index(row), "enter")
+        return rows
+
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        (left / "third").mkdir()
+        await press(app, pilot, "super+r", "super+o")
+        app._go_to(left / "third")
+        await settle(app, pilot)
+        assert names() == ["left", "sub", "third"]
+        # The active tab stays in front, whichever one moves.
+        rows = await menu(0, "Move right")
+        assert "Move left" not in rows and "Move to first" not in rows
+        assert names() == ["sub", "left", "third"] and app.pane.place.title == "third"
+        await menu(2, "Move to first")
+        assert names() == ["third", "sub", "left"] and app.pane.tabs.active == 0
+        await menu(0, "Move to last")
+        await menu(1, "Move left")
+        assert names() == ["left", "sub", "third"] and app.pane.place.title == "third"
+        # A tab takes its lock along, and a hidden pane appears.
+        app.action_dual()
+        await settle(app, pilot)
+        await menu(1, "Lock tab")
+        await menu(1, "Move to other pane")
+        assert app.arrangement.dual and names() == ["left", "third"] and names(1) == ["right", "sub"]
+        assert app.panes[1].place.locked and app.pane is app.panes[0]
+        await menu(1, "Move to other pane")
+        assert names() == ["left"] and app.pane.place.folder == left and names(1) == ["right", "sub", "third"]
+        # The other pane shows a folder only once, and the last tab stays.
+        app._go_to(left / "sub")
+        await settle(app, pilot)
+        await menu(1, "Move to other pane")
+        assert names(1) == ["right", "sub", "third"] and app.panes[1].tabs.active == 1
+        assert "Move to other pane" not in await menu(0, "Lock tab")
+
+
+async def test_views_and_tags_open_with_a_double_click_and_can_be_put_in_order(make, places):
+    app = make()
+    app._find_tags = lambda: [Tag("Blue", 4), Tag("Green", 2), Tag("Red", 6)]
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "alt+super+s", "V", "enter", "alt+super+s", "super+a", "W", "enter")
+        app._save_settings(collapsed=frozenset())
+        app._show_sidebar()
+        sidebar = app.query_one(Sidebar)
+
+        def spot(name):
+            return 5, [item.title for item in sidebar.items].index(name)
+
+        def tags():
+            return [item.title for item in sidebar.items if item.kind == "tag"]
+
+        await pilot.click(Sidebar, offset=spot("V"))
+        await settle(app, pilot)
+        assert app.view == "W" and sidebar.selected.title == "V" and sidebar.has_focus
+        await press(app, pilot, "alt+down")
+        assert list(app.library.views) == ["W", "V"] and sidebar.selected.title == "V"
+        await press(app, pilot, "alt+down", "alt+up")
+        assert list(app.library.views) == ["V", "W"]
+        await pilot.click(Sidebar, offset=(6, spot("V")[1]), times=2)
+        await settle(app, pilot)
+        assert app.view == "V"
+        await pilot.click(Sidebar, offset=spot("Red"))
+        await settle(app, pilot)
+        assert app.pane.place.folder and sidebar.selected.title == "Red"
+        await press(app, pilot, "alt+up", "alt+up")
+        assert tags() == ["Red", "Blue", "Green"]
+        # A tag that is new goes to the end.
+        app._tags = [Tag("Amber", 5), *app._tags]
+        app._show_sidebar()
+        assert tags() == ["Red", "Blue", "Green", "Amber"]
+        await pilot.click(Sidebar, offset=(6, spot("Red")[1]), times=2)
+        await settle(app, pilot)
+        assert app.pane.place.tag == "Red"
+    assert make().library.tags == ("Red", "Blue", "Green") and list(make().library.views) == ["V", "W"]
+
+
+async def test_the_key_above_tab_changes_tabs(make):
+    app = make()
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        app._save_settings(unique_folders=False)
+        await press(app, pilot, "super+t", "super+t", "grave_accent")
+        assert app.pane.tabs.active == 0
+        await press(app, pilot, "grave_accent", "alt+grave_accent", "alt+grave_accent")
+        assert app.pane.tabs.active == 2
+        await press(app, pilot, "shift+super+f", "grave_accent")
+        assert app.pane.pattern == "`" and app.pane.tabs.active == 2
+
+
+async def test_get_info(make, places):
+    left, _ = places
+    app = make()
+
+    def value(name):
+        return str(app.screen.query_one(f"#info-{name}").render())
+
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await press(app, pilot, "super+i")
+        assert isinstance(app.screen, InfoDialog) and value("kind") == "Folder"
+        for _ in range(100):
+            if "1 item" in value("size") and "…" not in value("size"):
+                break
+            await asyncio.sleep(0.01)
+            await pilot.pause()
+        assert value("size").startswith("5 bytes") and value("size").endswith("1 item")
+        await press(app, pilot, "super+i", "down", "super+i")
+        assert value("size").startswith("5 bytes") and value("tags") == "None"
+        assert value("permissions").startswith("-rw")
+        await press(app, pilot, "escape")
+        assert len(app.screen_stack) == 1
+        # A favorite in the sidebar has info too, but a heading doesn't.
+        await press(app, pilot, "up", "ctrl+f", "shift+tab", "home", "super+i")
+        assert last(app).endswith("Choose a file or folder first")
+        sidebar = app.query_one(Sidebar)
+        sidebar._go([item.title for item in sidebar.items].index("sub"))
+        await press(app, pilot, "super+i")
+        assert value("kind") == "Folder"
+        await press(app, pilot, "enter")
+        app.pane.files.focus()
+        app.pane.files.move(1)
+        (left / "a.txt").unlink()
+        await press(app, pilot, "super+i")
+        assert len(app.screen_stack) == 1 and "Can't show info" in last(app)
+
+
+async def test_the_arrows_go_on_during_a_preview(make, places, monkeypatch):
+    left, _ = places
+    app = make()
+    sent = []
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        monkeypatch.setattr(app, "_send_request", sent.append)
+        await press(app, pilot, "f23", "f23", "f22", "f22", "f22")
+        assert sent == [host.quick_look([left / name]) for name in ("a.txt", "b.txt", "a.txt", "sub")]
+        # After several items, it goes on from the one at the cursor.
+        await press(app, pilot, "super+a", "f23")
+        assert not app.pane.files.marked and sent[-1] == host.quick_look([left / "a.txt"])
+        await press(app, pilot, "super+i", "f23")
+        assert len(sent) == 5
 
 
 # ---------- The Mac app ----------

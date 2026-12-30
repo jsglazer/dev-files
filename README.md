@@ -35,7 +35,8 @@ Type the start of a name to jump to it. Commands work on the selected items, or 
 | `⇧⌘H` | Copy the path as `$HOME/big folder/a.txt` |
 | `⇧⌘S` | Copy the path for a shell, as `~/big\ folder/a.txt` |
 | `⇧⌘N` | Copy the name |
-| `space` `⌘Y` | Quick Look |
+| `space` `⌘Y` | Quick Look. In the Mac app, `↑` and `↓` go on to the previous and next item while it is open |
+| `⌘I` | Get Info: kind, size, place, dates, tags and permissions. For a folder it adds up everything inside |
 | `⌘F` | Find by name in the open folder and its subfolders |
 | `⌥⌘F` | Find by name on This Mac |
 | `⇧⌘F` | Filter the folder as you type; `esc` clears it |
@@ -43,7 +44,9 @@ Type the start of a name to jump to it. Commands work on the selected items, or 
 | `⌘T` `⌘W` | New tab, close tab |
 | `⇧⌘T` | Lock or unlock the tab |
 | `[` `]` | Previous and next tab, with or without `⌘` |
+| `` ` `` ``⌥` `` | Next tab, previous tab |
 | `⇧⌘[` `⇧⌘]` | Move the tab left, move the tab right |
+| `⌥↑` `⌥↓` | In the sidebar, move the View, favorite or tag up or down in its section |
 | `⌃F` | Add the selected folders and files to the favorites. In an empty folder, add that folder |
 | `⌘S` | Save the open tabs of both panes in the current View. If there is none, DevFiles asks for a name |
 | `⌥⌘S` `⇧⌘V` | Save the open tabs as a new View, choose a View |
@@ -72,15 +75,17 @@ The bar above the panes has buttons to go back, go forward, and move the tab lef
 
 A folder opens only once in each pane: opening it again shows the tab that has it, and `⌘T` does nothing in a folder that is already open. Both panes can show the same folder. To allow duplicates, turn off "Prevent duplicate folders in a pane" in Settings.
 
-A locked tab has a 🔒 and can't be closed. It also keeps its folder: going to another one from it, such as with `⌘↑`, opens a new tab. Lock or unlock a tab with `⇧⌘T`, or right-click it, which can also close it. Locks are saved with the open tabs and in Views. Opening a View still replaces all open tabs, locked ones too.
+A locked tab has a 🔒 and can't be closed. It also keeps its folder: going to another one from it, such as with `⌘↑`, opens a new tab. Lock or unlock a tab with `⇧⌘T`, or right-click it. Locks are saved with the open tabs and in Views. Opening a View still replaces all open tabs, locked ones too.
+
+Right-click a tab to lock or close it, to move it left, right, first or last, or to move it to the other pane. A tab keeps its lock when it moves. If the other pane is hidden, it appears; if it already has the folder, it shows that tab. The last tab of a pane can't move away.
 
 ## Sidebar
 
 The sidebar lists your Views, favorite folders, favorite files and Finder tags. `→` and `←` expand and collapse the section that the cursor is in, and clicking its title does the same. Files and Tags start collapsed.
 
-`return` opens an item. A click opens a View or a tag, but only selects a favorite: double-click a favorite to open it. A favorite folder opens in a new tab in the left or top pane. `delete` removes a View or a favorite from the list, without deleting any files. Right-click a View to save the open tabs in it, or to rename, duplicate or delete it.
+`return` opens an item. A click only selects an item: double-click a View, favorite or tag to open it. A favorite folder opens in a new tab in the left or top pane. `delete` removes a View or a favorite from the list, without deleting any files. Right-click a View to save the open tabs in it, or to rename, duplicate or delete it.
 
-To put favorites in another order, drag one to its new place, press `⇧↑` or `⇧↓` on it, or right-click it and choose Move up or Move down. Folders and Files each keep their own order.
+To put Views, favorites or tags in another order, select one and press `⌥↑` or `⌥↓` (`⇧↑` and `⇧↓` do the same), or drag it to its new place. The right-click menu of a favorite also has Move up and Move down. Each section keeps its own order, and tags that you haven't moved yet come last, by name.
 
 ## Status bar
 

@@ -35,6 +35,10 @@ ModalScreen { align: center middle; background: $ds-bg 60%; }
 .menu OptionList { margin-top: 0; }
 .dialog-title { color: $ds-fg; text-style: bold; }
 .dialog-detail { color: $ds-muted; margin-top: 1; }
+.info-title { margin-bottom: 1; }
+.info-row { height: auto; }
+.info-label { width: 13; color: $ds-muted; }
+.info-value { width: 1fr; height: auto; color: $ds-fg; }
 .dialog-problem { color: $ds-error; }
 .dialog Input { margin-top: 1; background: $ds-bg; color: $ds-fg; border: round $ds-border; }
 .dialog Input:focus { border: round $ds-accent; }

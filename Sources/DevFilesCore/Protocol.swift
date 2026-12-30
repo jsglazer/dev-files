@@ -55,9 +55,9 @@ public enum ManagerKey: String, CaseIterable, Sendable {
     case newTab, closeTab, lockTab, previousTab, nextTab, moveTabLeft, moveTabRight
     case newFolder, newFile, rename, duplicate, move, copy
     case trash, delete, undo, refresh, selectAll, toggleMark, filter, find, findEverywhere
-    case copyPath, copyHomePath, copyShellPath, copyName, quickLook, download, updateView, saveView
+    case copyPath, copyHomePath, copyShellPath, copyName, quickLook, info, download, updateView, saveView
     case showViews, addFavorite, sidebar, hiddenFiles, commands, dualPane, splitDirection, reveal, columns
-    case settings, confirmDelete, commandDown, commandUp, themeChanged
+    case settings, confirmDelete, commandDown, commandUp, previewUp, previewDown, themeChanged
 
     public var bytes: [UInt8] {
         Array("\u{1B}[\(Self.codes[self] ?? "")".utf8)
@@ -90,6 +90,7 @@ public enum ManagerKey: String, CaseIterable, Sendable {
         .refresh: letter("r"),
         .selectAll: letter("a"),
         .quickLook: letter("y"),
+        .info: letter("i"),
         .addFavorite: letter("f", 5),
         .find: letter("f"),
         .sidebar: letter("b"),
@@ -111,6 +112,8 @@ public enum ManagerKey: String, CaseIterable, Sendable {
         .findEverywhere: letter("f", 11),
         .commandDown: "57383;1u",
         .commandUp: "57384;1u",
+        .previewUp: "57385;1u",
+        .previewDown: "57386;1u",
         .themeChanged: "57387;1u",
         .dualPane: "57388;1u",
         .splitDirection: "57389;1u",

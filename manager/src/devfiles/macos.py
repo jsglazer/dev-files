@@ -12,7 +12,7 @@ from pathlib import Path
 
 import objc
 from AppKit import NSPasteboard, NSPasteboardTypeString, NSWorkspace
-from Foundation import NSURL, NSFileManager
+from Foundation import NSURL, NSFileManager, NSMetadataItem
 
 _libc = ctypes.CDLL(None, use_errno=True)
 _libc.getxattr.restype = ctypes.c_ssize_t
@@ -75,6 +75,14 @@ def kind(path: Path) -> str:
         url = NSURL.fileURLWithPath_(str(path))
         _, value, _ = url.getResourceValue_forKey_error_(None, "NSURLLocalizedTypeDescriptionKey", None)
         return str(value or "")
+
+
+def last_opened(path: Path) -> float | None:
+    """When an item was last opened, as Spotlight knows it."""
+    with objc.autorelease_pool():
+        item = NSMetadataItem.alloc().initWithURL_(NSURL.fileURLWithPath_(str(path)))
+        date = item.valueForAttribute_("kMDItemLastUsedDate") if item else None
+        return float(date.timeIntervalSince1970()) if date else None
 
 
 def free_space() -> tuple[int, int]:

@@ -1,9 +1,10 @@
 """Questions and lists shown over the panes."""
 
+import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from textual import events
+from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -14,6 +15,7 @@ from textual.widgets.option_list import Option
 
 from .core.commands import Command, best, matching
 from .core.entries import display
+from .info import Measurement
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,50 @@ class ListDialog(ModalScreen[int | None]):
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         self.dismiss(event.option_index)
+
+
+class InfoDialog(ModalScreen[None]):
+    """Labels and values about one item. The size of a folder is counted while it is open."""
+
+    BINDINGS = [Binding("escape,enter,space,super+i", "dismiss(None)", show=False)]
+
+    def __init__(self, title: str, rows: Sequence[tuple[str, str]], contents: Measurement | None) -> None:
+        super().__init__()
+        self._title, self._rows, self._contents = title, rows, contents
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog"):
+            yield Static(Content(display(self._title)), classes="dialog-title info-title")
+            for label, value in self._rows:
+                with Horizontal(classes="info-row"):
+                    yield Static(label, classes="info-label", markup=False)
+                    yield Static(
+                        Content(display(value)), classes="info-value", id=f"info-{label.split()[0].lower()}"
+                    )
+
+    def on_mount(self) -> None:
+        if self._contents:
+            self._show_size()
+            self.set_interval(0.2, self._show_size)
+            self._measure(self._contents)
+
+    def on_unmount(self) -> None:
+        # Quitting waits for threads.
+        if self._contents:
+            self._contents.stop = True
+
+    @work
+    async def _measure(self, contents: Measurement) -> None:
+        await asyncio.to_thread(contents.run)
+        self._show_size()
+
+    def _show_size(self) -> None:
+        if self._contents:
+            self.query_one("#info-size", Static).update(Content(self._contents.text))
+
+    def on_click(self, event: events.Click) -> None:
+        if event.widget is self:
+            self.dismiss(None)
 
 
 class PromptDialog(ModalScreen[str | None]):

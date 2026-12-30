@@ -83,6 +83,10 @@ class PaneTabs:
     def closing(self, index: int) -> "PaneTabs":
         if len(self.places) == 1 or not 0 <= index < len(self.places) or self.places[index].locked:
             return self
+        return self.without(index)
+
+    def without(self, index: int) -> "PaneTabs":
+        """Take a tab out, even a locked one. It must not be the only one."""
         rest = self.places[:index] + self.places[index + 1 :]
         active = self.active - 1 if index < self.active else self.active
         return PaneTabs(rest, min(active, len(rest) - 1))
@@ -92,12 +96,15 @@ class PaneTabs:
 
     def moving(self, step: int) -> "PaneTabs":
         """Swap the active tab with the one beside it. At the end of the row it stays."""
-        index = self.active + step
-        if not 0 <= index < len(self.places):
+        return self.putting(self.active, self.active + step)
+
+    def putting(self, index: int, target: int) -> "PaneTabs":
+        """Put a tab at another position in the row. The active one stays active."""
+        if not 0 <= target < len(self.places):
             return self
-        places = list(self.places)
-        places[self.active], places[index] = places[index], places[self.active]
-        return PaneTabs(tuple(places), index)
+        order = list(range(len(self.places)))
+        order.insert(target, order.pop(index))
+        return PaneTabs(tuple(self.places[old] for old in order), order.index(self.active))
 
     def to_json(self) -> dict:
         return {"tabs": [place.to_json() for place in self.places], "active": self.active}
@@ -165,11 +172,13 @@ class NameTaken(ValueError):
 
 @dataclass(frozen=True)
 class Library:
-    """The saved Views, in the order they are listed, and the favorite folders and files."""
+    """The saved Views and the favorite folders and files, in the order they are listed, and the order of the tags."""
 
     views: dict[str, Arrangement] = field(default_factory=dict)
     favorites: tuple[Path, ...] = ()
     files: tuple[Path, ...] = ()
+    # The names of the Finder tags that were put in order. The others come after them.
+    tags: tuple[str, ...] = ()
 
     def saving(self, name: str, arrangement: Arrangement) -> "Library":
         return replace(self, views={**self.views, name: arrangement})
@@ -214,11 +223,22 @@ class Library:
             self, favorites=_moved(self.favorites, path, target), files=_moved(self.files, path, target)
         )
 
+    def moving_view(self, name: str, target: str) -> "Library":
+        return replace(self, views={key: self.views[key] for key in _moved(tuple(self.views), name, target)})
+
+    def moving_tag(self, name: str, target: str, listed: Iterable[str]) -> "Library":
+        """Put a tag where another one is, given the names of all tags as they are listed."""
+        return replace(self, tags=_moved(tuple(dict.fromkeys((*self.tags, *listed))), name, target))
+
+    def tag_position(self, name: str) -> int:
+        return self.tags.index(name) if name in self.tags else len(self.tags)
+
     def to_json(self) -> dict:
         return {
             "views": [{"name": name, **view.to_json()} for name, view in self.views.items()],
             "favorites": [str(path) for path in self.favorites],
             "files": [str(path) for path in self.files],
+            "tags": list(self.tags),
         }
 
     @staticmethod
@@ -231,14 +251,18 @@ class Library:
             view = Arrangement.from_json(item)
             if view and isinstance(item.get("name"), str) and item["name"]:
                 views[item["name"]] = view
-        return Library(views, _paths(value.get("favorites")), _paths(value.get("files")))
+        tags = value.get("tags")
+        names = [name for name in tags if isinstance(name, str)] if isinstance(tags, list) else []
+        return Library(
+            views, _paths(value.get("favorites")), _paths(value.get("files")), tuple(dict.fromkeys(names))
+        )
 
 
-def _moved(paths: tuple[Path, ...], path: Path, target: Path) -> tuple[Path, ...]:
-    if path not in paths or target not in paths:
-        return paths
-    rest = [item for item in paths if item != path]
-    rest.insert(paths.index(target), path)
+def _moved[T](items: tuple[T, ...], item: T, target: T) -> tuple[T, ...]:
+    if item not in items or target not in items:
+        return items
+    rest = [other for other in items if other != item]
+    rest.insert(items.index(target), item)
     return tuple(rest)
 
 

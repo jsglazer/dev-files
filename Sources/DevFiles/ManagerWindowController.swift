@@ -30,6 +30,7 @@ final class ManagerWindowController: NSWindowController, NSWindowDelegate, Local
         )
         super.init(window: window)
         window.previewSource = self
+        window.previewKeys = PreviewKeys { [weak self] key in self?.send(key) }
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.isRestorable = false
@@ -218,8 +219,39 @@ extension ManagerWindowController: @preconcurrency QLPreviewPanelDataSource {
 /// Quick Look asks the windows of the app who provides its items.
 final class PreviewWindow: NSWindow {
     weak var previewSource: (any QLPreviewPanelDataSource)?
+    var previewKeys: PreviewKeys?
 
     override func acceptsPreviewPanelControl(_: QLPreviewPanel?) -> Bool { previewSource != nil }
-    override func beginPreviewPanelControl(_ panel: QLPreviewPanel?) { panel?.dataSource = previewSource }
-    override func endPreviewPanelControl(_ panel: QLPreviewPanel?) { panel?.dataSource = nil }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel?) {
+        panel?.dataSource = previewSource
+        panel?.delegate = previewKeys
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel?) {
+        panel?.dataSource = nil
+        panel?.delegate = nil
+    }
+}
+
+/// Passes ↑ and ↓ in the Quick Look panel on to the manager, which goes to that item and previews it. The window
+/// controller can't be the panel's delegate: that is also a window delegate, so closing the panel would quit.
+@MainActor
+final class PreviewKeys: NSObject, @preconcurrency QLPreviewPanelDelegate {
+    private let send: (ManagerKey) -> Void
+
+    init(send: @escaping (ManagerKey) -> Void) {
+        self.send = send
+    }
+
+    func previewPanel(_: QLPreviewPanel?, handle event: NSEvent?) -> Bool {
+        guard let event, event.type == .keyDown,
+              event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift])
+        else { return false }
+        switch event.specialKey {
+        case .upArrow: send(.previewUp)
+        case .downArrow: send(.previewDown)
+        default: return false
+        }
+        return true
+    }
 }

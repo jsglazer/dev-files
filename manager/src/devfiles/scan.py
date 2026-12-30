@@ -25,7 +25,7 @@ _kinds: dict[str, str] = {}
 
 def folder(path: Path, cloud: Path | None = None) -> list[Entry]:
     """Everything in a folder. Items that vanish while it is read are left out."""
-    marked = cloud is not None and _in_dropbox(path, cloud)
+    marked = cloud is not None and in_dropbox(path, cloud)
     with os.scandir(path) as items:
         return [entry for item in items if (entry := read(Path(item.path), marked))]
 
@@ -186,9 +186,7 @@ def _names(where: str, hidden: bool) -> tuple[list[str], list[tuple[str, bool]]]
 
 def _items(paths: Iterable[Path], cloud: Path | None) -> list[Entry]:
     return [
-        entry
-        for path in paths
-        if (entry := read(path, cloud is not None and _in_dropbox(path.parent, cloud)))
+        entry for path in paths if (entry := read(path, cloud is not None and in_dropbox(path.parent, cloud)))
     ]
 
 
@@ -242,7 +240,7 @@ def _kind(path: Path, is_folder: bool) -> str:
     return _kinds[key]
 
 
-def _in_dropbox(path: Path, cloud: Path) -> bool:
+def in_dropbox(path: Path, cloud: Path) -> bool:
     """Whether a folder is in Dropbox, given the folder where macOS keeps cloud storage."""
     try:
         parts = path.resolve().relative_to(cloud.resolve()).parts
